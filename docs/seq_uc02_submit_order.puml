@@ -1,0 +1,177 @@
+@startuml seq_uc02_submit_order
+skinparam dpi 300
+
+skinparam sequence {
+    ArrowColor      #333333
+    LifeLineBorderColor   #888888
+    LifeLineBackgroundColor #F5F5F5
+    ParticipantBorderColor  #555555
+    ParticipantBackgroundColor #DDEEFF
+    ParticipantFontSize 11
+    BoxBorderColor  #AAAAAA
+    GroupBorderColor #888888
+    GroupHeaderFontSize 12
+    NoteBackgroundColor #FFFDE7
+    NoteBorderColor #AAAAAA
+}
+skinparam shadowing false
+skinparam BoxPadding 10
+
+' ── 참여자 ─────────────────────────────────────────────────────────────────
+box "Presentation" #EEF4FF
+    participant "Client\n(유통망 시스템)" as Client
+    participant "ProductOrderController" as Controller
+end box
+
+box "Contract" #F0FFF0
+    participant "ProductOrderCommandService\n<<interface>>" as CommandSvc
+end box
+
+box "Application" #FFF8F0
+    participant "ProductOrderCommandServiceImpl" as ServiceImpl
+    participant "OrderValidatorChain\n@Qualifier(orderValidatorChain)" as ValidatorChain
+    participant "ProductOrderStateMachine" as StateMachine
+end box
+
+box "Domain" #F8F0FF
+    participant "ProductOrder\n(Aggregate Root)" as Domain
+    participant "ProductOrderItem\n(Entity)" as Item
+end box
+
+box "Infrastructure" #FFFFF0
+    participant "OrderStore\n(Map / Repository)" as Store
+end box
+
+' ══════════════════════════════════════════════════════════════════════════
+group H003-0001 주문 접수 — submitOrder  [DRAFT → ACKNOWLEDGED]
+' ══════════════════════════════════════════════════════════════════════════
+
+Client -> Controller : POST /product-orders/{orderId}/submit
+activate Controller
+note right of Client
+    서명 완료 시점에 호출.
+    이후 주문 내용 수정 불가 (saveTemp 차단).
+end note
+
+Controller -> CommandSvc : submitOrder(orderId)
+activate CommandSvc
+CommandSvc -> ServiceImpl : submitOrder(orderId)
+activate ServiceImpl
+
+'── ① 주문 조회 ──
+ServiceImpl -> Store : store.get(orderId)
+activate Store
+Store --> ServiceImpl : order / null
+deactivate Store
+
+opt 주문 미존재 → 조기 반환
+    ServiceImpl --> CommandSvc : throw BusinessException (NORDE0008)
+    CommandSvc --> Controller : throw BusinessException (NORDE0008)
+    Controller --> Client : 400 Bad Request
+end
+
+'── ② 접수 시점 비즈니스 정책 검증 (OrderValidatorChain) ──
+note right of ServiceImpl
+    접수 시점 검증 (4단계 Chain -> 구체적인 검증/정책 내용 TBD)
+    ① DuplicateOrderValidator         [order=1]
+    ② CustomerQualificationValidator  [order=2]
+    ③ ProductPolicyValidator           [order=3]
+    ④ ChangeOrderSingleItemValidator   [order=4]
+
+    submitOrder에는 orderValidatorChain 사용.
+end note
+
+ServiceImpl -> ValidatorChain : validate(order)
+activate ValidatorChain
+ValidatorChain -> ValidatorChain : [1] DuplicateOrderValidator.validate(order)\n→ customerId + orderType 조합 중복 주문 확인\n  (실제: DB 조회 — 현재 stub)
+ValidatorChain -> ValidatorChain : [2] CustomerQualificationValidator.validate(order)\n→ customerId 기준 가입 자격 확인\n  (실제: ApiCustomerService 호출 — 현재 stub)
+ValidatorChain -> ValidatorChain : [3] ProductPolicyValidator.validate(order)\n→ 상품 정책·판매 가능 여부 확인\n  (실제: ApiProductCatalogService 호출 — 현재 stub)
+ValidatorChain -> ValidatorChain : [4] ChangeOrderSingleItemValidator.validate(order)\n→ orderType == CHANGE 이면 전체 item 수 > 1 차단
+ValidatorChain --> ServiceImpl : (void) or throw
+deactivate ValidatorChain
+
+opt 검증 실패 (중복·자격 미달·정책 위반·CHANGE 다건) → 조기 반환
+    ServiceImpl --> CommandSvc : throw BusinessException
+    CommandSvc --> Controller : throw BusinessException
+    Controller --> Client : 400 Bad Request\n{ error: "..." }
+end
+
+'── ③ State Machine 위임 ──
+ServiceImpl -> StateMachine : submit(order)
+activate StateMachine
+
+note right of StateMachine
+    order.state == DRAFT → DraftState 선택
+    그 외 상태 → deny() → BusinessException
+end note
+
+StateMachine -> StateMachine : handler = HANDLERS.get(order.state)\n→ DraftState
+
+StateMachine -> Domain : DraftState.submit(order)\n→ order.submit()
+activate Domain
+
+'── ④ Domain — ProductOrder.submit() ──
+Domain -> Domain : assertState(DRAFT)
+Domain -> Domain : validateRequiredFields() [private]\n[1] customerId 비어있으면 NORDE0001\n[2] orderSet 비어있으면 NORDE0002\n[3] orderType==CHANGE && item수>1 → NORDE0005
+Domain --> StateMachine : (void) or throw
+deactivate Domain
+
+StateMachine --> ServiceImpl : (void) or throw
+deactivate StateMachine
+
+opt 도메인 내부 검증 실패 → 조기 반환
+    ServiceImpl --> CommandSvc : throw BusinessException
+    CommandSvc --> Controller : throw BusinessException
+    Controller --> Client : 400 Bad Request
+end
+
+'── ⑤ 재진입: Domain 상태전이 실행 ──
+note right of ServiceImpl
+    검증 통과 후 실제 상태전이 실행.
+    StateMachine → DraftState → order.submit() 내부에서
+    validateRequiredFields() 통과 시 아래 흐름 수행.
+end note
+
+ServiceImpl -> Domain : (submit() 내부 계속 실행)
+activate Domain
+
+note right of Domain
+    ProductOrder.submit()은
+    OrderItemStateMachine 경유 없이
+    allItems().forEach(item::acknowledge) 직접 호출.
+    도메인 내부 cascade 방식.
+end note
+
+loop 모든 ProductOrderItem (allItems() flatMap)
+    Domain -> Item : acknowledge()
+    activate Item
+    Item -> Item : assertState(DRAFT)\nstate = ACKNOWLEDGED
+    deactivate Item
+end
+
+Domain -> Domain : state = ACKNOWLEDGED
+Domain --> ServiceImpl : (void)
+deactivate Domain
+
+'── ⑥ 저장 및 응답 ──
+ServiceImpl -> Store : store.put(order.id, order)
+
+ServiceImpl --> CommandSvc : order (state=ACKNOWLEDGED)
+deactivate ServiceImpl
+CommandSvc --> Controller : order (state=ACKNOWLEDGED)
+deactivate CommandSvc
+Controller --> Client : 202 Accepted\nProductOrderRes { id, state=ACKNOWLEDGED, ... }
+deactivate Controller
+
+note over Client, Store
+    ACKNOWLEDGED 상태 = 처리 대기 구간.
+    이 상태에서 가능한 행위:
+      · cancel()       — 처리 시작 전 취소 (UC-01)
+      · reject()       — 외부 체크 실패 확정 (H009 콜백, UC-04)
+      · startProcess() — processOrder() 명시적 호출 (UC-03)
+    processOrder() 호출 전까지 ACKNOWLEDGED 유지.
+end note
+
+end
+
+@enduml

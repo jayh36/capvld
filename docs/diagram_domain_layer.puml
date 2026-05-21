@@ -1,0 +1,121 @@
+@startuml domain_layer_diagram
+title Domain Layer — State Machine
+
+top to bottom direction
+
+skinparam classAttributeIconSize 0
+skinparam classFontSize 11
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam class {
+    BackgroundColor White
+    BorderColor #555555
+    ArrowColor #333333
+    HeaderBackgroundColor #DDEEFF
+}
+skinparam note {
+    BackgroundColor #FFFDE7
+    BorderColor #AAAAAA
+}
+
+' ═══════════════════════════════════════════
+' STATE MACHINE
+' ═══════════════════════════════════════════
+package "domain.statemachine" #FFF5F5 {
+
+    class ProductOrderStateMachine {
+        + submit(order) : void
+        + startProcess(order) : void
+        + cancel(order) : void
+        + reject(order) : void
+        + retryFailedItems(order) : void
+    }
+
+    interface ProductOrderStateHandler <<State>> {
+        + submit(order) : void
+        + startProcess(order) : void
+        + cancel(order) : void
+        + reject(order) : void
+        + retryFailedItems(order) : void
+    }
+
+    class DraftState {
+        + submit() : ACKNOWLEDGED
+        + cancel() : CANCELLED
+    }
+    class AcknowledgedState {
+        + startProcess() : IN_PROGRESS
+        + cancel() : CANCELLED
+        + reject() : REJECTED
+    }
+    class InProgressState
+    class CompletedState <<terminal>>
+    class FailedState {
+        + retryFailedItems() : IN_PROGRESS
+    }
+    class CancelledState <<terminal>>
+    class RejectedState <<terminal>>
+
+    class OrderItemStateMachine {
+        + acknowledge(item) : void
+        + dispatch(item) : void
+        + applyResult(item, result, code) : void
+        + cancel(item) : void
+        + retry(item) : void
+    }
+
+    interface OrderItemStateHandler <<State>> {
+        + acknowledge(item) : void
+        + dispatch(item) : void
+        + applyResult(item, result, code) : void
+        + cancel(item) : void
+        + retry(item) : void
+    }
+
+    class ItemDraftState {
+        + acknowledge() : ACKNOWLEDGED
+        + cancel() : CANCELLED
+    }
+    class ItemAcknowledgedState {
+        + dispatch() : IN_PROGRESS
+        + cancel() : CANCELLED
+    }
+    class ItemInProgressState {
+        + applyResult(COMPLETED) : COMPLETED
+        + applyResult(FAILED) : FAILED
+    }
+    class ItemCompletedState <<terminal>>
+    class ItemFailedState {
+        + retry() : ACKNOWLEDGED
+    }
+    class ItemCancelledState <<terminal>>
+}
+
+' ═══════════════════════════════════════════
+' 관계 — State Machine
+' ═══════════════════════════════════════════
+ProductOrderStateMachine  -->  ProductOrderStateHandler : delegates
+ProductOrderStateHandler <|.. DraftState
+ProductOrderStateHandler <|.. AcknowledgedState
+ProductOrderStateHandler <|.. InProgressState
+ProductOrderStateHandler <|.. CompletedState
+ProductOrderStateHandler <|.. FailedState
+ProductOrderStateHandler <|.. CancelledState
+ProductOrderStateHandler <|.. RejectedState
+
+OrderItemStateMachine  -->  OrderItemStateHandler : delegates
+OrderItemStateHandler <|.. ItemDraftState
+OrderItemStateHandler <|.. ItemAcknowledgedState
+OrderItemStateHandler <|.. ItemInProgressState
+OrderItemStateHandler <|.. ItemCompletedState
+OrderItemStateHandler <|.. ItemFailedState
+OrderItemStateHandler <|.. ItemCancelledState
+
+ProductOrder ..> OrderItemStateMachine : uses
+
+' ═══════════════════════════════════════════
+' 레이아웃 힌트
+' ═══════════════════════════════════════════
+ProductOrderStateMachine -[hidden]right-> OrderItemStateMachine
+
+@enduml

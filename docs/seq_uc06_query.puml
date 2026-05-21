@@ -1,0 +1,290 @@
+@startuml seq_uc06_query
+skinparam dpi 300
+title UC-06: 주문 조회\nR001 단건·다건 조회 / R002 아이템 목록 / R003 아이템 상세\nR004 처리내역 / R005 체크결과
+
+skinparam sequence {
+    ArrowColor      #333333
+    LifeLineBorderColor   #888888
+    LifeLineBackgroundColor #F5F5F5
+    ParticipantBorderColor  #555555
+    ParticipantBackgroundColor #DDEEFF
+    ParticipantFontSize 11
+    BoxBorderColor  #AAAAAA
+    GroupBorderColor #888888
+    GroupHeaderFontSize 12
+    NoteBackgroundColor #FFFDE7
+    NoteBorderColor #AAAAAA
+}
+skinparam shadowing false
+skinparam BoxPadding 10
+
+' ── 참여자 ─────────────────────────────────────────────────────────────────
+box "Presentation" #EEF4FF
+    participant "Client\n(유통망 시스템)" as Client
+    participant "ProductOrderController" as Controller
+end box
+
+box "External (SBA 모듈)" #E8F4E8
+    participant "SBA 호출자\n(타 처리 모듈)" as SbaCaller
+end box
+
+box "Contract" #F0FFF0
+    participant "ProductOrderQueryService\n<<interface>>" as QuerySvc
+end box
+
+box "Application" #FFF8F0
+    participant "ProductOrderQueryServiceImpl" as ServiceImpl
+end box
+
+box "Domain" #F8F0FF
+    participant "ProductOrder\n(Aggregate Root)" as Domain
+    participant "ProductOrderItem\n(Entity)" as Item
+end box
+
+box "Infrastructure" #FFFFF0
+    participant "OrderStore\n(Map / Repository)" as Store
+end box
+
+' ══════════════════════════════════════════════════════════════════════════
+group R001-0001 주문 단건 조회 — findById
+' ══════════════════════════════════════════════════════════════════════════
+
+Client -> Controller : GET /product-orders/{orderId}
+activate Controller
+note right of Client
+    orderId를 경로 파라미터로 전달.
+    미존재 시 404 반환 (예외 없음 — Optional 패턴).
+end note
+
+Controller -> QuerySvc : findById(orderId)
+activate QuerySvc
+QuerySvc -> ServiceImpl : findById(orderId)
+activate ServiceImpl
+
+ServiceImpl -> Store : store.get(orderId)
+activate Store
+Store --> ServiceImpl : order / null
+deactivate Store
+
+opt 주문 미존재 (null → Optional.empty())
+    ServiceImpl --> QuerySvc : Optional.empty()
+    QuerySvc --> Controller : Optional.empty()
+    Controller --> Client : 404 Not Found
+end
+
+ServiceImpl --> QuerySvc : Optional<ProductOrder> (order)
+deactivate ServiceImpl
+QuerySvc --> Controller : Optional<ProductOrder> (order)
+deactivate QuerySvc
+Controller --> Client : 200 OK\nProductOrderRes { id, state, ... }
+deactivate Controller
+
+end
+
+' ══════════════════════════════════════════════════════════════════════════
+group R001-0002 주문 다건 조회 — search
+' ══════════════════════════════════════════════════════════════════════════
+
+Client -> Controller : POST /product-orders/search\n{ tenantId?, customerId?,\n  state?, orderType?, schedulingType? }
+activate Controller
+note right of Client
+    null 필드는 조건에서 제외 (AND 조건).
+    결과 없으면 빈 배열 반환 (404 아님).
+end note
+
+Controller -> QuerySvc : search(SearchOrderQuery)
+activate QuerySvc
+QuerySvc -> ServiceImpl : search(query)
+activate ServiceImpl
+
+ServiceImpl -> Store : store.values().stream()\n.filter(tenantId / customerId / state\n  / orderType / schedulingType 조건 적용)
+activate Store
+Store --> ServiceImpl : List<ProductOrder> (0..N건)
+deactivate Store
+
+ServiceImpl --> QuerySvc : List<ProductOrder> (0..N건)
+deactivate ServiceImpl
+QuerySvc --> Controller : List<ProductOrder> (0..N건)
+deactivate QuerySvc
+Controller --> Client : 200 OK\nList<ProductOrderRes> (0..N건)
+deactivate Controller
+
+end
+
+' ══════════════════════════════════════════════════════════════════════════
+group R002-0001 주문상품 목록 조회 — getOrderItemList
+' ══════════════════════════════════════════════════════════════════════════
+
+SbaCaller -> QuerySvc : getOrderItemList(orderId)
+activate QuerySvc
+note right of SbaCaller
+    HTTP 엔드포인트 없음.
+    타 SBA 처리 모듈이 QueryService를 직접 주입하여 호출.
+end note
+
+QuerySvc -> ServiceImpl : getOrderItemList(orderId)
+activate ServiceImpl
+
+'── ① 주문 조회 (findOrThrow) ──
+ServiceImpl -> Store : store.get(orderId) [findOrThrow]
+activate Store
+Store --> ServiceImpl : order / null
+deactivate Store
+
+opt 주문 미존재
+    ServiceImpl --> QuerySvc : throw BusinessException (NORDE0008)
+    QuerySvc --> SbaCaller : throw BusinessException (NORDE0008)
+end
+
+'── ② 전체 아이템 수집 ──
+ServiceImpl -> Domain : order.getOrderSet().stream()\n.flatMap(set → set.getProductOrderItem())
+activate Domain
+
+note right of Domain
+    OrderSet[] flatMap → ProductOrderItem[] 전체 목록.
+    순서: SET 순서 × SET 내 item 순서.
+end note
+
+Domain --> ServiceImpl : List<ProductOrderItem>
+deactivate Domain
+
+ServiceImpl --> QuerySvc : List<ProductOrderItem>
+deactivate ServiceImpl
+QuerySvc --> SbaCaller : List<ProductOrderItem>
+deactivate QuerySvc
+
+end
+
+' ══════════════════════════════════════════════════════════════════════════
+group R003-0001 주문상품 상세 조회 — getOrderItemDetail
+' ══════════════════════════════════════════════════════════════════════════
+
+SbaCaller -> QuerySvc : getOrderItemDetail(orderId, itemId)
+activate QuerySvc
+
+QuerySvc -> ServiceImpl : getOrderItemDetail(orderId, itemId)
+activate ServiceImpl
+
+'── ① 주문 조회 (findOrThrow) ──
+ServiceImpl -> Store : store.get(orderId) [findOrThrow]
+activate Store
+Store --> ServiceImpl : order / null
+deactivate Store
+
+opt 주문 미존재
+    ServiceImpl --> QuerySvc : throw BusinessException (NORDE0008)
+    QuerySvc --> SbaCaller : throw BusinessException (NORDE0008)
+end
+
+'── ② 특정 아이템 탐색 ──
+ServiceImpl -> Domain : allItems().filter(item.id == itemId).findFirst()
+activate Domain
+Domain --> ServiceImpl : Optional<ProductOrderItem>
+deactivate Domain
+
+note right of ServiceImpl
+    item 미존재 시 Optional.empty() 반환.
+    예외 없음 — caller가 empty 처리.
+end note
+
+ServiceImpl --> QuerySvc : Optional<ProductOrderItem>
+deactivate ServiceImpl
+QuerySvc --> SbaCaller : Optional<ProductOrderItem>
+deactivate QuerySvc
+
+end
+
+' ══════════════════════════════════════════════════════════════════════════
+group R004-0001 처리내역 조회 — getProcessingHistory
+' ══════════════════════════════════════════════════════════════════════════
+
+SbaCaller -> QuerySvc : getProcessingHistory(orderId, itemId)
+activate QuerySvc
+
+QuerySvc -> ServiceImpl : getProcessingHistory(orderId, itemId)
+activate ServiceImpl
+
+note right of ServiceImpl
+    내부적으로 getOrderItemDetail(orderId, itemId) 재사용.
+    item 미존재 시 List.of() 반환 (예외 없음).
+end note
+
+'── ① 주문 조회 (findOrThrow) ──
+ServiceImpl -> Store : store.get(orderId) [findOrThrow]
+activate Store
+Store --> ServiceImpl : order / null
+deactivate Store
+
+opt 주문 미존재
+    ServiceImpl --> QuerySvc : throw BusinessException (NORDE0008)
+    QuerySvc --> SbaCaller : throw BusinessException (NORDE0008)
+end
+
+'── ② 아이템 탐색 → 처리이력 조회 ──
+ServiceImpl -> Domain : allItems().filter(id == itemId).findFirst()
+activate Domain
+Domain --> ServiceImpl : Optional<ProductOrderItem>
+deactivate Domain
+
+opt item 존재
+    ServiceImpl -> Item : item.getProcessingHistory()
+    activate Item
+    Item --> ServiceImpl : List<OrderItemProcessingHistory>
+    deactivate Item
+end
+
+ServiceImpl --> QuerySvc : List<OrderItemProcessingHistory>
+deactivate ServiceImpl
+QuerySvc --> SbaCaller : List<OrderItemProcessingHistory>
+deactivate QuerySvc
+
+end
+
+' ══════════════════════════════════════════════════════════════════════════
+group R005-0001 체크결과 조회 — getValidationResult
+' ══════════════════════════════════════════════════════════════════════════
+
+SbaCaller -> QuerySvc : getValidationResult(orderId, itemId)
+activate QuerySvc
+
+QuerySvc -> ServiceImpl : getValidationResult(orderId, itemId)
+activate ServiceImpl
+
+'── ① 주문 조회 (findOrThrow) ──
+ServiceImpl -> Store : store.get(orderId) [findOrThrow]
+activate Store
+Store --> ServiceImpl : order / null
+deactivate Store
+
+opt 주문 미존재
+    ServiceImpl --> QuerySvc : throw BusinessException (NORDE0008)
+    QuerySvc --> SbaCaller : throw BusinessException (NORDE0008)
+end
+
+'── ② 아이템 탐색 → 체크결과 조회 ──
+ServiceImpl -> Domain : allItems().filter(id == itemId).findFirst()
+activate Domain
+Domain --> ServiceImpl : Optional<ProductOrderItem>
+deactivate Domain
+
+opt item 존재
+    ServiceImpl -> Item : item.getValidationResult()
+    activate Item
+    Item --> ServiceImpl : Optional<ValidationResult>
+    deactivate Item
+end
+
+note right of ServiceImpl
+    item 미존재 또는 ValidationResult 미설정 시
+    Optional.empty() 반환.
+    H009-0001 reportCheckResult() 호출 후 설정됨.
+end note
+
+ServiceImpl --> QuerySvc : Optional<ValidationResult>
+deactivate ServiceImpl
+QuerySvc --> SbaCaller : Optional<ValidationResult>
+deactivate QuerySvc
+
+end
+
+@enduml

@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ProductOrder 도메인 설계 요약</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:      #f1f5f9;
+  --surface: #ffffff;
+  --blue:    #2563eb; --blue-l: #eff6ff;   --blue-b: rgba(37,99,235,.22);
+  --teal:    #0891b2; --teal-l: #ecfeff;   --teal-b: rgba(8,145,178,.22);
+  --green:   #16a34a; --green-l: #f0fdf4;  --green-b: rgba(22,163,74,.22);
+  --amber:   #d97706; --amber-l: #fffbeb;  --amber-b: rgba(217,119,6,.22);
+  --red:     #dc2626; --red-l: #fef2f2;    --red-b: rgba(220,38,38,.22);
+  --orange:  #ea580c; --orange-l: #fff7ed; --orange-b: rgba(234,88,12,.22);
+  --purple:  #7c3aed; --purple-l: #f5f3ff; --purple-b: rgba(124,58,237,.22);
+  --gray:    #64748b; --gray-l: #f8fafc;   --gray-b: rgba(100,116,139,.22);
+  --text:  #0f172a; --text2: #475569; --text3: #94a3b8;
+  --border: #e2e8f0; --border2: #cbd5e1;
+  --r: 10px; --r-s: 7px; --r-pill: 20px;
+  --sh: 0 1px 3px rgba(0,0,0,.07), 0 1px 2px rgba(0,0,0,.04);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 100%; height: 100%; overflow: hidden;
+  font-family: 'Inter', -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+  background: var(--bg); color: var(--text);
+  -webkit-font-smoothing: antialiased; font-size: 13px;
+}
+
+/* ─── SLIDE SHELL ─── */
+.slide {
+  width: 100vw; height: 100vh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 10px;
+  padding: 14px 18px 12px;
+}
+
+/* ─── HEADER ─── */
+.hdr {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  padding: 10px 18px;
+  box-shadow: var(--sh);
+}
+.hdr-title { display: flex; flex-direction: column; gap: 2px; }
+.hdr-proj  { font-size: 10px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--blue); }
+.hdr-main  { font-size: 19px; font-weight: 800; letter-spacing: -.035em; line-height: 1; }
+.hdr-tags  { display: flex; gap: 5px; align-items: center; }
+.tag { padding: 3px 10px; border-radius: var(--r-pill); font-size: 10.5px; font-weight: 600; border: 1px solid; }
+.tag-b { background: var(--blue-l);   color: var(--blue);   border-color: var(--blue-b); }
+.tag-t { background: var(--teal-l);   color: var(--teal);   border-color: var(--teal-b); }
+.tag-g { background: var(--gray-l);   color: var(--gray);   border-color: var(--gray-b); }
+.hdr-kpi { display: flex; gap: 1px; border-radius: 9px; overflow: hidden; background: var(--border); }
+.kpi { background: var(--surface); padding: 7px 16px; text-align: center; }
+.kpi-n { font-size: 20px; font-weight: 800; letter-spacing: -.03em; line-height: 1; color: var(--blue); }
+.kpi-l { font-size: 9.5px; color: var(--text3); font-weight: 500; margin-top: 2px; }
+.hdr-meta { font-size: 11px; color: var(--text3); font-weight: 500; text-align: right; line-height: 1.6; }
+
+/* ─── MAIN 3-COL ─── */
+.main {
+  display: grid;
+  grid-template-columns: 24fr 35fr 26fr;
+  gap: 10px;
+  min-height: 0;
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  padding: 13px 15px;
+  box-shadow: var(--sh);
+  display: flex; flex-direction: column;
+  overflow: hidden; min-height: 0;
+}
+.ctag  { font-size: 9.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 1px; }
+.ctitle{ font-size: 14.5px; font-weight: 700; letter-spacing: -.02em; margin-bottom: 11px; }
+
+/* ── COL 1 : Aggregate ── */
+.agg-box {
+  border: 1.5px solid var(--blue-b);
+  border-radius: 9px;
+  background: var(--blue-l);
+  padding: 10px 11px;
+  flex: 1;
+}
+.agg-hd { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; }
+.agg-name { font-size: 12px; font-weight: 700; color: var(--blue); }
+.abadge  { font-size: 9px; padding: 1px 7px; border-radius: 10px; font-weight: 700; background: var(--blue); color: #fff; }
+.afields { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 9px; }
+.af {
+  font-size: 9px; font-family: 'SF Mono','Fira Code',monospace;
+  padding: 1px 6px; border-radius: 4px;
+  background: rgba(37,99,235,.1); color: rgba(37,99,235,.85);
+  border: 1px solid rgba(37,99,235,.15);
+}
+.oset-box {
+  border: 1.5px solid var(--teal-b);
+  border-radius: 8px; background: var(--teal-l);
+  padding: 8px 10px;
+}
+.oset-hd { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.oset-name { font-size: 11px; font-weight: 700; color: var(--teal); }
+.oset-badge { font-size: 8.5px; padding: 1px 6px; border-radius: 8px; font-weight: 700; background: rgba(8,145,178,.15); color: var(--teal); }
+.oitem-box {
+  border: 1.5px solid var(--purple-b);
+  border-radius: 6px; background: var(--purple-l);
+  padding: 7px 9px; margin-bottom: 6px;
+}
+.oitem-name { font-size: 10.5px; font-weight: 700; color: var(--purple); margin-bottom: 4px; display: flex; align-items: center; gap: 5px; }
+.ifields { display: flex; flex-wrap: wrap; gap: 2px; }
+.itf {
+  font-size: 8.5px; font-family: 'SF Mono','Fira Code',monospace;
+  padding: 1px 5px; border-radius: 3px;
+  background: rgba(124,58,237,.09); color: var(--purple);
+  border: 1px solid rgba(124,58,237,.16);
+}
+.oset-vos { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; }
+.vof {
+  font-size: 8.5px; font-family: 'SF Mono','Fira Code',monospace;
+  padding: 1px 6px; border-radius: 4px;
+  background: rgba(8,145,178,.08); color: var(--teal);
+  border: 1px solid rgba(8,145,178,.16);
+}
+.agg-more {
+  margin-top: 8px; padding: 5px;
+  border: 1.5px dashed var(--border2);
+  border-radius: 7px; background: rgba(0,0,0,.02);
+  text-align: center; font-size: 10px; font-weight: 600; color: var(--text3);
+  letter-spacing: .02em;
+}
+
+/* ── COL 2 : State Machine ── */
+.sm-body { display: flex; flex-direction: column; gap: 7px; flex: 1; min-height: 0; }
+.sm-main-row { display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; }
+.sn {
+  padding: 4px 11px; border-radius: var(--r-pill);
+  font-size: 10px; font-weight: 700;
+  font-family: 'SF Mono','Fira Code',monospace;
+  border: 1.5px solid; white-space: nowrap;
+}
+.sn-draft { background: var(--blue-l);   color: var(--blue);   border-color: var(--blue-b); }
+.sn-ack   { background: var(--teal-l);   color: var(--teal);   border-color: var(--teal-b); }
+.sn-inp   { background: var(--amber-l);  color: var(--amber);  border-color: var(--amber-b); }
+.sn-comp  { background: var(--green-l);  color: var(--green);  border-color: var(--green-b); }
+.sn-fail  { background: var(--red-l);    color: var(--red);    border-color: var(--red-b); }
+.sn-part  { background: var(--orange-l); color: var(--orange); border-color: var(--orange-b); }
+.sn-canc  { background: var(--gray-l);   color: var(--gray);   border-color: var(--gray-b); }
+.sn-rej   { background: var(--purple-l); color: var(--purple); border-color: var(--purple-b); }
+.arr { display: flex; flex-direction: column; align-items: center; gap: 0; }
+.arr-lbl { font-size: 8.5px; color: var(--text3); font-family: 'SF Mono',monospace; white-space: nowrap; }
+.arr-ic  { font-size: 12px; color: var(--text3); line-height: 1; }
+.sm-term-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 5px;
+}
+.sm-term-card {
+  border: 1px solid var(--border);
+  border-radius: var(--r-s);
+  padding: 6px 8px;
+  background: var(--bg);
+}
+.stc-lbl { font-size: 8.5px; font-family: 'SF Mono',monospace; color: var(--text3); margin-bottom: 3px; }
+.sm-side-row { display: flex; gap: 8px; }
+.sm-side-item { display: flex; align-items: center; gap: 4px; flex: 1; }
+.sarr-s { font-size: 9px; color: var(--text3); font-family: 'SF Mono',monospace; }
+.sm-side-note { font-size: 9.5px; color: var(--text3); }
+
+.sm-key-box {
+  border: 1px solid rgba(37,99,235,.2);
+  border-left: 3px solid var(--blue);
+  border-radius: var(--r-s);
+  background: var(--blue-l);
+  padding: 8px 10px;
+  font-size: 10.5px; line-height: 1.65; color: var(--text2);
+  margin-top: auto;
+}
+.sm-key-box strong { color: var(--blue); font-weight: 700; }
+.sm-key-lbl { font-size: 9px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--blue); margin-bottom: 4px; }
+
+/* ── COL 3 : Patterns ── */
+.pat-list { display: flex; flex-direction: column; gap: 8px; flex: 1; }
+.pcard {
+  border: 1px solid var(--border);
+  border-radius: var(--r-s);
+  padding: 9px 11px; position: relative; overflow: hidden;
+}
+.pcard::before {
+  content: ''; position: absolute; left: 0; top: 0; bottom: 0;
+  width: 3px; border-radius: 2px 0 0 2px;
+}
+.pcard.v::before { background: linear-gradient(to bottom, var(--green), #22d3ee); }
+.pcard.s::before { background: linear-gradient(to bottom, var(--teal), #60a5fa); }
+.pcard.p::before { background: linear-gradient(to bottom, var(--purple), #f472b6); }
+.pcard-tag  { font-size: 9px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; margin-bottom: 2px; }
+.v .pcard-tag  { color: var(--green); }
+.s .pcard-tag  { color: var(--teal); }
+.p .pcard-tag  { color: var(--purple); }
+.pcard-name { font-size: 12.5px; font-weight: 700; letter-spacing: -.01em; margin-bottom: 5px; }
+.pcard-rows { display: flex; flex-direction: column; gap: 2px; }
+.pr { font-size: 10px; color: var(--text2); display: flex; align-items: flex-start; gap: 5px; line-height: 1.4; }
+.pr::before { content: '›'; color: var(--text3); flex-shrink: 0; margin-top: 1px; }
+
+/* ─── FOOTER 2-COL ─── */
+.footer {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.fcard {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  padding: 10px 14px;
+  box-shadow: var(--sh);
+}
+.fctag { font-size: 9.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--text3); margin-bottom: 8px; }
+/* Priority */
+.prio-row { display: flex; gap: 6px; }
+.pg { flex: 1; border-radius: 7px; padding: 6px 7px; text-align: center; }
+.pg-n  { font-size: 10.5px; font-weight: 800; margin-bottom: 2px; }
+.pg-nm { font-size: 9px;    font-weight: 600; margin-bottom: 2px; }
+.pg-cd { font-size: 8px; font-family: 'SF Mono',monospace; opacity: .75; line-height: 1.45; }
+.pg-1 { background: var(--red-l);    color: var(--red);    border: 1px solid var(--red-b); }
+.pg-2 { background: var(--amber-l);  color: var(--amber);  border: 1px solid var(--amber-b); }
+.pg-3 { background: var(--green-l);  color: var(--green);  border: 1px solid var(--green-b); }
+.pg-4 { background: var(--purple-l); color: var(--purple); border: 1px solid var(--purple-b); }
+/* Principles */
+.prin-list { display: flex; flex-direction: column; gap: 5px; }
+.prin { display: flex; align-items: flex-start; gap: 8px; font-size: 10.5px; color: var(--text2); line-height: 1.5; }
+.pnum {
+  width: 17px; height: 17px; border-radius: 50%;
+  background: var(--blue-l); color: var(--blue);
+  font-size: 9px; font-weight: 800;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0; margin-top: 1px;
+}
+.prin strong { color: var(--text); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="slide">
+
+<!-- ━━━ HEADER ━━━ -->
+<header class="hdr">
+  <div class="hdr-title">
+    <div class="hdr-proj">NOVA · 차세대 BSS</div>
+    <div class="hdr-main">ProductOrder 도메인 설계</div>
+  </div>
+  <div class="hdr-tags">
+    <span class="tag tag-b">TMF622 v5</span>
+    <span class="tag tag-t">DDD / Aggregate</span>
+    <span class="tag tag-g">SBA</span>
+    <span class="tag tag-g">State Pattern</span>
+    <span class="tag tag-g">Strategy</span>
+    <span class="tag tag-g">Template Method</span>
+  </div>
+  <div class="hdr-kpi">
+    <div class="kpi"><div class="kpi-n">10</div><div class="kpi-l">REST API</div></div>
+    <div class="kpi"><div class="kpi-n">9</div><div class="kpi-l">주문 상태</div></div>
+    <div class="kpi"><div class="kpi-n" style="color:var(--green)">3</div><div class="kpi-l">처리 패턴</div></div>
+    <div class="kpi"><div class="kpi-n" style="color:var(--amber)">2</div><div class="kpi-l">처리 단계</div></div>
+    <div class="kpi"><div class="kpi-n" style="color:var(--purple)">15</div><div class="kpi-l">Value Object</div></div>
+  </div>
+  <div class="hdr-meta">v1.2 &nbsp;·&nbsp; 2026-05-14<br><span style="color:var(--border2)">domain_design.md</span></div>
+</header>
+
+<!-- ━━━ MAIN ━━━ -->
+<div class="main">
+
+  <!-- COL 1 · Aggregate 구조 -->
+  <div class="card">
+    <div class="ctag" style="color:var(--blue)">Domain Model</div>
+    <div class="ctitle">Aggregate 구조</div>
+    <div class="agg-box">
+      <div class="agg-hd">
+        <span class="agg-name">ProductOrder</span>
+        <span class="abadge">Aggregate Root</span>
+      </div>
+      <div class="afields">
+        <span class="af">id</span>
+        <span class="af">customerId</span>
+        <span class="af">orderType</span>
+        <span class="af">state: OrderState</span>
+        <span class="af">schedulingType</span>
+        <span class="af">relatedParty[]</span>
+        <span class="af">orderRelationship[]</span>
+        <span class="af">note[]</span>
+        <span class="af">expiryDate</span>
+      </div>
+      <div class="oset-box">
+        <div class="oset-hd">
+          <span class="oset-name">OrderSet</span>
+          <span class="oset-badge">Entity · N개</span>
+        </div>
+        <div class="oitem-box">
+          <div class="oitem-name">
+            ProductOrderItem
+            <span style="font-size:8.5px;background:rgba(124,58,237,.12);color:var(--purple);padding:1px 6px;border-radius:8px;font-weight:700">Entity · N개</span>
+          </div>
+          <div class="ifields">
+            <span class="itf">contractChangeCode</span>
+            <span class="itf">productType</span>
+            <span class="itf">priority</span>
+            <span class="itf">state</span>
+            <span class="itf">BillingAccount</span>
+            <span class="itf">NumberResourceRef[]</span>
+            <span class="itf">DeviceRef</span>
+            <span class="itf">Place[]</span>
+          </div>
+        </div>
+        <div class="oset-vos">
+          <span class="vof">Channel</span>
+          <span class="vof">OrderPrice</span>
+          <span class="vof">RelatedProductInfo</span>
+        </div>
+      </div>
+      <div class="agg-more">&#8943;&nbsp; Value Object 15종 포함 &nbsp;·&nbsp; OrderRelationship</div>
+    </div>
+  </div>
+
+  <!-- COL 2 · State Machine -->
+  <div class="card">
+    <div class="ctag" style="color:var(--teal)">State Machine</div>
+    <div class="ctitle">주문 상태 전이</div>
+    <div class="sm-body">
+
+      <!-- Main path -->
+      <div class="sm-main-row">
+        <span class="sn sn-draft">DRAFT</span>
+        <div class="arr">
+          <span class="arr-lbl">① submit()</span>
+          <span class="arr-ic">→</span>
+        </div>
+        <span class="sn sn-ack">ACKNOWLEDGED</span>
+        <div class="arr">
+          <span class="arr-lbl">② startProcess()</span>
+          <span class="arr-ic">→</span>
+        </div>
+        <span class="sn sn-inp">IN_PROGRESS</span>
+      </div>
+
+      <!-- Terminal states from IN_PROGRESS -->
+      <div class="sm-term-grid">
+        <div class="sm-term-card">
+          <div class="stc-lbl">complete() &mdash; 전체 성공</div>
+          <span class="sn sn-comp" style="display:inline-block">COMPLETED</span>
+          <div style="font-size:9px;color:var(--text3);margin-top:3px;font-weight:600">터미널</div>
+        </div>
+        <div class="sm-term-card">
+          <div class="stc-lbl">fail() &mdash; 전체 실패</div>
+          <span class="sn sn-fail" style="display:inline-block">FAILED</span>
+          <div style="font-size:9px;color:var(--orange);margin-top:3px;font-family:'SF Mono',monospace">retry() → IN_PROG</div>
+        </div>
+        <div class="sm-term-card">
+          <div class="stc-lbl">partialFail() &mdash; 일부 실패</div>
+          <span class="sn sn-part" style="display:inline-block">PARTIAL</span>
+          <div style="font-size:9px;color:var(--orange);margin-top:3px;font-family:'SF Mono',monospace">retry() → IN_PROG</div>
+        </div>
+      </div>
+
+      <!-- Side branches -->
+      <div class="sm-side-row">
+        <div class="sm-side-item">
+          <span class="sarr-s">cancel()</span>
+          <span style="color:var(--text3);font-size:11px">→</span>
+          <span class="sn sn-canc">CANCELLED</span>
+          <span class="sm-side-note" style="margin-left:4px">DRAFT·ACK 가능</span>
+        </div>
+        <div class="sm-side-item">
+          <span class="sarr-s">reject()</span>
+          <span style="color:var(--text3);font-size:11px">→</span>
+          <span class="sn sn-rej">REJECTED</span>
+          <span class="sm-side-note" style="margin-left:4px">ACK · validation 실패</span>
+        </div>
+        <div class="sm-side-item">
+          <span class="sarr-s">delete()</span>
+          <span style="color:var(--text3);font-size:11px">→</span>
+          <span class="sn" style="background:var(--red-l);color:var(--red);border:1.5px solid var(--red-b)">물리 삭제</span>
+          <span class="sm-side-note" style="margin-left:4px">DRAFT만</span>
+        </div>
+      </div>
+
+      <!-- Key decision note -->
+      <div class="sm-key-box">
+        <div class="sm-key-lbl">핵심 설계 결정 &mdash; 2단계 명시적 분리</div>
+        <strong>① submitOrder()</strong> <code style="font-size:9.5px;background:rgba(37,99,235,.1);padding:1px 5px;border-radius:3px">POST /{id}/submit</code>
+        &nbsp;— DRAFT → ACKNOWLEDGED. 처리 대기 상태로 전환.<br>
+        <strong>② processOrder()</strong> <code style="font-size:9.5px;background:rgba(37,99,235,.1);padding:1px 5px;border-radius:3px">POST /{id}/process</code>
+        &nbsp;— <strong>자동 전이 없음.</strong> 외부 시스템·운영자가 처리 시점을 명시적으로 제어.
+        ACKNOWLEDGED 구간에서 취소·거부 가능.
+      </div>
+
+    </div>
+  </div>
+
+  <!-- COL 3 · 처리 패턴 -->
+  <div class="card">
+    <div class="ctag" style="color:var(--purple)">Design Patterns</div>
+    <div class="ctitle">처리 엔진 아키텍처</div>
+    <div class="pat-list">
+
+      <div class="pcard v">
+        <div class="pcard-tag">Validator Chain</div>
+        <div class="pcard-name">검증 계층</div>
+        <div class="pcard-rows">
+          <span class="pr">L1 Bean Validation — 필드 형식·필수값 (생성 시점)</span>
+          <span class="pr">L2 도메인 불변 규칙 — Entity 내부 검증</span>
+          <span class="pr">L3 비즈니스 정책 — 중복·자격·상품정책 (접수 시점)</span>
+          <span class="pr" style="font-family:monospace;font-size:9.5px;color:var(--text3)">DuplicateOrder · CustomerQualification · ProductPolicy</span>
+        </div>
+      </div>
+
+      <div class="pcard s">
+        <div class="pcard-tag">Template Method</div>
+        <div class="pcard-name">OrderSchedulingHandler</div>
+        <div class="pcard-rows">
+          <span class="pr">validateAtExecution() → canExecuteNow() — 예약일 체크</span>
+          <span class="pr">order.startProcess() → IN_PROGRESS 전이</span>
+          <span class="pr">dispatchItems() → Processor 위임</span>
+          <span class="pr" style="font-family:monospace;font-size:9.5px;color:var(--text3)">Immediate · Reservation · ReservationSale Handler</span>
+        </div>
+      </div>
+
+      <div class="pcard p">
+        <div class="pcard-tag">Strategy</div>
+        <div class="pcard-name">OrderItemProcessor</div>
+        <div class="pcard-rows">
+          <span class="pr">supports() — ProductType × ContractChangeCode 매칭</span>
+          <span class="pr">preProcess() → doProcess() → postProcess()</span>
+          <span class="pr">처리 우선순위: 해지 → 변경 → 가입·구매 → 정지</span>
+          <span class="pr" style="font-family:monospace;font-size:9.5px;color:var(--text3)">MobileNewSub · MobileTerm · Wire · Default(fallback)</span>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+</div><!-- main -->
+
+<!-- ━━━ FOOTER ━━━ -->
+<footer class="footer">
+
+  <!-- Priority rules -->
+  <div class="fcard">
+    <div class="fctag">처리 우선순위 규칙 (§6) &mdash; contractChangeCode 기반</div>
+    <div class="prio-row">
+      <div class="pg pg-1">
+        <div class="pg-n">① 최우선</div>
+        <div class="pg-nm">해지 · 취소</div>
+        <div class="pg-cd">IMMEDIATE_TERM<br>SCHED_TERM<br>PAYMENT_CANCEL</div>
+      </div>
+      <div class="pg pg-2">
+        <div class="pg-n">②</div>
+        <div class="pg-nm">변경</div>
+        <div class="pg-cd">RATE_PLAN_CHANGE<br>ADDON_CHANGE</div>
+      </div>
+      <div class="pg pg-3">
+        <div class="pg-n">③</div>
+        <div class="pg-nm">가입 · 구매</div>
+        <div class="pg-cd">NEW_SUBSCRIPTION<br>MNP · DEVICE<br>OPTION · PASS</div>
+      </div>
+      <div class="pg pg-4">
+        <div class="pg-n">④</div>
+        <div class="pg-nm">정지 · 해제</div>
+        <div class="pg-cd">REGULAR_SUSPEND<br>LONG_TERM_SUSP<br>RESUME</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Design principles -->
+  <div class="fcard">
+    <div class="fctag">설계 원칙 (§2)</div>
+    <div class="prin-list">
+      <div class="prin"><div class="pnum">1</div><span><strong>표준 준수</strong> &mdash; TMF622 API v5를 외부 인터페이스 기준으로 채택. 비표준 항목은 characteristic 패턴으로 확장</span></div>
+      <div class="prin"><div class="pnum">2</div><span><strong>Aggregate 경계</strong> &mdash; ProductOrder가 OrderSet · ProductOrderItem 전체 생명주기 관장. 단일 트랜잭션 경계</span></div>
+      <div class="prin"><div class="pnum">3</div><span><strong>상태 캡슐화</strong> &mdash; 상태전이 로직은 도메인 내부에서만 수행, State Pattern으로 구현. 외부는 행위만 요청</span></div>
+      <div class="prin"><div class="pnum">4</div><span><strong>레이어 분리 (SBA)</strong> &mdash; presentation → contract → domain → infra 단방향 의존. 레이어 경계 직접 참조 금지</span></div>
+    </div>
+  </div>
+
+</footer>
+
+</div><!-- slide -->
+</body>
+</html>

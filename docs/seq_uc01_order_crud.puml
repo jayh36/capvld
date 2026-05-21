@@ -1,0 +1,277 @@
+@startuml seq_uc01_order_crud
+skinparam dpi 300
+
+skinparam sequence {
+    ArrowColor      #333333
+    LifeLineBorderColor   #888888
+    LifeLineBackgroundColor #F5F5F5
+    ParticipantBorderColor  #555555
+    ParticipantBackgroundColor #DDEEFF
+    ParticipantFontSize 11
+    BoxBorderColor  #AAAAAA
+    GroupBorderColor #888888
+    GroupHeaderFontSize 12
+    NoteBackgroundColor #FFFDE7
+    NoteBorderColor #AAAAAA
+}
+skinparam shadowing false
+
+' ── 참여자 ─────────────────────────────────────────────────────────────────
+box "Presentation" #EEF4FF
+    participant "Client\n(유통망 시스템)" as Client
+    participant "ProductOrderController" as Controller
+end box
+
+box "Contract" #F0FFF0
+    participant "ProductOrderCommandService\n<<interface>>" as CommandSvc
+end box
+
+box "Application" #FFF8F0
+    participant "ProductOrderCommandServiceImpl" as ServiceImpl
+    participant "CreateOrderValidatorChain" as ValidatorChain
+    participant "ProductOrderStateMachine" as StateMachine
+end box
+
+box "Domain" #F8F0FF
+    participant "ProductOrder\n(Aggregate Root)" as Domain
+    participant "ProductOrderItem\n(Entity)" as Item
+end box
+
+box "Infrastructure" #FFFFF0
+    participant "OrderStore\n(Map / Repository)" as Store
+end box
+
+' ══════════════════════════════════════════════════════════════════════════
+group H001-0001 주문 생성 — createOrder
+' ══════════════════════════════════════════════════════════════════════════
+
+Client -> Controller : POST /product-orders\n{ tenantId, customerId, orderType,\n  schedulingType, orderSets[], relatedParties[] }
+activate Controller
+
+Controller -> CommandSvc : createOrder(CreateOrderCommand)
+activate CommandSvc
+CommandSvc -> ServiceImpl : createOrder(command)
+activate ServiceImpl
+
+'── Validation Chain ──
+note right of ServiceImpl
+    생성 시점 검증 (2단계 Chain)
+    ① RequiredFieldValidator [order=1]
+    ② ReservationDateValidator [order=2]
+end note
+
+ServiceImpl -> ValidatorChain : validate(command)
+activate ValidatorChain
+
+ValidatorChain -> ValidatorChain : RequiredFieldValidator.validate(command)\n→ customerId / orderType / orderSets 필수값 확인
+ValidatorChain -> ValidatorChain : ReservationDateValidator.validate(command)\n→ RESERVATION·RESERVATION_SALE 시\n  reservationDate 존재·유효성 확인
+
+alt 검증 실패 (필수값 누락 또는 예약일자 오류)
+    ValidatorChain --> ServiceImpl : throw BusinessException
+    deactivate ValidatorChain
+    ServiceImpl --> CommandSvc : throw
+    deactivate ServiceImpl
+    CommandSvc --> Controller : throw
+    deactivate CommandSvc
+    Controller --> Client : 400 Bad Request\n{ error: "..." }
+    deactivate Controller
+else 검증 통과
+    deactivate ValidatorChain
+end
+
+'── Aggregate 생성 ──
+ServiceImpl -> Domain : ProductOrder.builder()\n  .id(command.id())\n  .tenantId(command.tenantId())\n  .customerId(command.customerId())\n  .orderType(command.orderType())\n  .schedulingType(command.schedulingType())\n  .reservationDate(command.reservationDate())\n  .expiryDate(command.expiryDate())\n  .build()
+activate Domain
+note right of Domain
+    생성자에서 state = DRAFT 고정
+    expiryDate = 생성일 + 7일
+    (예약·예약판매는 처리가능일 + 7일)
+end note
+Domain --> ServiceImpl : order (state=DRAFT)
+deactivate Domain
+
+ServiceImpl -> Domain : addOrderSet(set) × N
+ServiceImpl -> Domain : addRelatedParty(party) × N
+
+ServiceImpl -> Store : store.put(order.id, order)
+
+ServiceImpl --> CommandSvc : order (state=DRAFT)
+deactivate ServiceImpl
+CommandSvc --> Controller : order
+deactivate CommandSvc
+Controller --> Client : 201 Created\nProductOrderRes { id, state=DRAFT, ... }
+deactivate Controller
+
+end
+
+' ══════════════════════════════════════════════════════════════════════════
+group H002-0001 주문 수정 — modifyOrder  [DRAFT 상태에서만 가능]
+' ══════════════════════════════════════════════════════════════════════════
+
+Client -> Controller : PATCH /product-orders/{orderId}\n{ customerId?, orderType?, schedulingType?,\n  orderSets?, relatedParties?, notes? }
+activate Controller
+note right of Client
+    null 필드는 해당 항목 변경하지 않음
+end note
+
+Controller -> CommandSvc : modifyOrder(orderId, UpdateOrderCommand)
+activate CommandSvc
+CommandSvc -> ServiceImpl : modifyOrder(orderId, command)
+activate ServiceImpl
+
+ServiceImpl -> Store : store.get(orderId)
+alt 주문 미존재
+    Store --> ServiceImpl : null
+    ServiceImpl --> CommandSvc : throw BusinessException (NORDE0008)
+    CommandSvc --> Controller : throw
+    Controller --> Client : 400 Bad Request
+end
+Store --> ServiceImpl : order
+
+ServiceImpl -> Domain : saveTemp(\n  customerId, orderType, schedulingType,\n  reservationDate, updatedSets,\n  updatedParties, updatedRelationships, updatedNotes)
+activate Domain
+
+Domain -> Domain : assertState(DRAFT)\n→ DRAFT 이외 시 BusinessException
+
+alt DRAFT 이외 상태 (ACKNOWLEDGED 이상)
+    Domain --> ServiceImpl : throw BusinessException
+    deactivate Domain
+    ServiceImpl --> CommandSvc : throw
+    deactivate ServiceImpl
+    CommandSvc --> Controller : throw
+    deactivate CommandSvc
+    Controller --> Client : 400 Bad Request
+    deactivate Controller
+else DRAFT 상태
+    Domain -> Domain : null이 아닌 파라미터만 교체\n(orderSet.clear() → addAll / relatedParty / note)
+    Domain --> ServiceImpl : (void)
+    deactivate Domain
+end
+
+ServiceImpl -> Store : store.put(order.id, order)
+
+ServiceImpl --> CommandSvc : order (state=DRAFT)
+deactivate ServiceImpl
+CommandSvc --> Controller : order
+deactivate CommandSvc
+Controller --> Client : 200 OK\nProductOrderRes { id, state=DRAFT, ... }
+deactivate Controller
+
+end
+
+' ══════════════════════════════════════════════════════════════════════════
+group H007-0001 주문 취소 — cancelOrder  [DRAFT / ACKNOWLEDGED 상태에서만 가능]
+' ══════════════════════════════════════════════════════════════════════════
+
+Client -> Controller : POST /product-orders/{orderId}/cancel
+activate Controller
+
+Controller -> CommandSvc : cancelOrder(orderId)
+activate CommandSvc
+CommandSvc -> ServiceImpl : cancelOrder(orderId)
+activate ServiceImpl
+
+ServiceImpl -> Store : store.get(orderId)
+Store --> ServiceImpl : order
+
+'── State Machine 위임 ──
+ServiceImpl -> StateMachine : cancel(order)
+activate StateMachine
+
+note right of StateMachine
+    order.state 기준으로 핸들러 선택 (State Pattern)
+    DRAFT       → DraftState.cancel(order)
+    ACKNOWLEDGED → AcknowledgedState.cancel(order)
+    그 외 상태  → deny() → BusinessException
+end note
+
+StateMachine -> StateMachine : handler = HANDLERS.get(order.state)
+
+alt order.state == IN_PROGRESS 이후
+    StateMachine --> ServiceImpl : throw BusinessException\n(ORDER_CANCEL_NOT_ALLOWED)
+    deactivate StateMachine
+    ServiceImpl --> CommandSvc : throw
+    deactivate ServiceImpl
+    CommandSvc --> Controller : throw
+    deactivate CommandSvc
+    Controller --> Client : 400 Bad Request
+    deactivate Controller
+else order.state == DRAFT or ACKNOWLEDGED
+    StateMachine -> Domain : handler.cancel(order) → order.cancel()
+    activate Domain
+
+    Domain -> Domain : assertState(DRAFT | ACKNOWLEDGED)
+
+    loop 모든 ProductOrderItem (allItems() flatMap)
+        Domain -> Item : cancel()
+        activate Item
+        Item -> Item : assertState(DRAFT | ACKNOWLEDGED)\nstate = CANCELLED
+        deactivate Item
+    end
+
+    Domain -> Domain : state = CANCELLED
+    Domain --> StateMachine : (void)
+    deactivate Domain
+    StateMachine --> ServiceImpl : (void)
+    deactivate StateMachine
+end
+
+ServiceImpl -> Store : store.put(order.id, order)
+
+ServiceImpl --> CommandSvc : order (state=CANCELLED)
+deactivate ServiceImpl
+CommandSvc --> Controller : order
+deactivate CommandSvc
+Controller --> Client : 200 OK\nProductOrderRes { id, state=CANCELLED, ... }
+deactivate Controller
+
+end
+
+' ══════════════════════════════════════════════════════════════════════════
+group H008-0001 주문 물리 삭제 — deleteOrder  [DRAFT 상태에서만 가능]
+' ══════════════════════════════════════════════════════════════════════════
+
+Client -> Controller : DELETE /product-orders/{orderId}
+activate Controller
+note right of Client
+    상태 전이 아닌 물리 삭제.
+    ACKNOWLEDGED 이상 주문은 cancel() 사용.
+end note
+
+Controller -> CommandSvc : deleteOrder(orderId)
+activate CommandSvc
+CommandSvc -> ServiceImpl : deleteOrder(orderId)
+activate ServiceImpl
+
+ServiceImpl -> Store : store.get(orderId)
+Store --> ServiceImpl : order
+
+ServiceImpl -> Domain : order.validateDeletion()
+activate Domain
+
+opt DRAFT 이외 상태
+    Domain --> ServiceImpl : throw BusinessException\n(DELETE_NOT_ALLOWED_STATE / NORDE0014)
+    ServiceImpl --> CommandSvc : throw
+    CommandSvc --> Controller : throw
+    Controller --> Client : 400 Bad Request\n{ error: "ACKNOWLEDGED 이상은 cancel() 사용" }
+end
+
+Domain --> ServiceImpl : (void)
+deactivate Domain
+
+ServiceImpl -> Store : store.remove(orderId)
+note right of Store
+    영구 삭제 — 상태 전이 없음
+    복구 불가
+end note
+
+ServiceImpl --> CommandSvc : void
+deactivate ServiceImpl
+CommandSvc --> Controller : void
+deactivate CommandSvc
+Controller --> Client : 204 No Content
+deactivate Controller
+
+end
+
+@enduml

@@ -1,0 +1,287 @@
+@startuml seq_uc03_process_order
+skinparam dpi 300
+
+skinparam sequence {
+    ArrowColor      #333333
+    LifeLineBorderColor   #888888
+    LifeLineBackgroundColor #F5F5F5
+    ParticipantBorderColor  #555555
+    ParticipantBackgroundColor #DDEEFF
+    ParticipantFontSize 11
+    BoxBorderColor  #AAAAAA
+    GroupBorderColor #888888
+    GroupHeaderFontSize 12
+    NoteBackgroundColor #FFFDE7
+    NoteBorderColor #AAAAAA
+}
+skinparam shadowing false
+skinparam BoxPadding 10
+
+' ── 참여자 ─────────────────────────────────────────────────────────────────
+box "Presentation" #EEF4FF
+    participant "Client\n(유통망 시스템)" as Client
+    participant "ProductOrderController" as Controller
+end box
+
+box "Contract" #F0FFF0
+    participant "ProductOrderCommandService\n<<interface>>" as CommandSvc
+end box
+
+box "Application — Service" #FFF8F0
+    participant "ProductOrderCommandServiceImpl" as ServiceImpl
+    participant "ProductOrderOrchestrationService" as Orchestration
+end box
+
+box "Application — Scheduling\n[Template Method]" #FFF0E8
+    participant "OrderSchedulingHandler\n(ImmediateOrderHandler /\nReservationOrderHandler /\nReservationSaleOrderHandler)" as SchedulingHandler
+    participant "OrderValidatorChain\n@Qualifier(revalidatorChain)" as RevalidatorChain
+    participant "OrderItemDispatcher" as Dispatcher
+end box
+
+box "Application — Processor\n[Strategy + Template Method]" #F0FFE8
+    participant "OrderItemProcessor\n(MobileNewSubscription /\nMobileTermination /\nWireNewSubscription /\nDefault)" as Processor
+    participant "ExternalModule\n(SBA 처리 모듈)" as External
+end box
+
+box "Domain" #F8F0FF
+    participant "ProductOrder\n(Aggregate Root)" as Domain
+    participant "ProductOrderItem\n(Entity)" as Item
+end box
+
+box "Infrastructure" #FFFFF0
+    participant "OrderStore\n(Map / Repository)" as Store
+end box
+
+' ══════════════════════════════════════════════════════════════════════════
+group H003-0002 주문 처리 시작 — processOrder  [ACKNOWLEDGED → IN_PROGRESS]
+' ══════════════════════════════════════════════════════════════════════════
+
+Client -> Controller : POST /product-orders/{orderId}/process
+activate Controller
+note right of Client
+    명시적 처리 시작 요청.
+    submitOrder() 완료 후 자동 전이 아님.
+    주문작성 / 처리 시점 제어.
+end note
+
+Controller -> CommandSvc : processOrder(orderId)
+activate CommandSvc
+CommandSvc -> ServiceImpl : processOrder(orderId)
+activate ServiceImpl
+
+'── ① 주문 조회 ──
+ServiceImpl -> Store : store.get(orderId)
+activate Store
+Store --> ServiceImpl : order / null
+deactivate Store
+
+opt 주문 미존재
+    ServiceImpl --> CommandSvc : throw BusinessException (NORDE0008)
+    CommandSvc --> Controller : throw BusinessException (NORDE0008)
+    Controller --> Client : 400 Bad Request
+end
+
+note right of ServiceImpl
+    processOrder는 StateMachine 미사용.
+    ServiceImpl에서 state == ACKNOWLEDGED 직접 확인.
+    실제 startProcess()는 SchedulingHandler.execute() 내부에서 호출.
+end note
+
+'── ② 상태 확인 ──
+ServiceImpl -> ServiceImpl : order.getState() == ACKNOWLEDGED 확인
+
+opt state != ACKNOWLEDGED
+    ServiceImpl --> CommandSvc : throw BusinessException\n(PROCESS_NOT_ALLOWED_STATE / NORDE0015)
+    CommandSvc --> Controller : throw BusinessException
+    Controller --> Client : 400 Bad Request
+end
+
+note right of ServiceImpl
+    현재 구현: 동기 실행 (synchronous).
+    실제 운영: @Async 비동기 실행 예정.
+    클라이언트에는 IN_PROGRESS 즉시 반환.
+end note
+
+'── ③ Orchestration 위임 ──
+ServiceImpl -> Orchestration : process(order)
+activate Orchestration
+
+Orchestration -> Orchestration : handlers.stream()\n.filter(h.schedulingType() == order.schedulingType)\n.findFirst()
+
+opt schedulingType 매핑 핸들러 없음
+    Orchestration --> ServiceImpl : throw BusinessException\n(No handler for schedulingType: ...)
+    ServiceImpl --> CommandSvc : throw BusinessException
+    CommandSvc --> Controller : throw BusinessException
+    Controller --> Client : 500 Internal Server Error
+end
+
+Orchestration -> SchedulingHandler : execute(order)
+activate SchedulingHandler
+
+' ─────────────────────────────────────────────────────
+' Template Method: execute() 골격
+' ─────────────────────────────────────────────────────
+note right of SchedulingHandler
+    execute() 고정 골격 (final):
+    ① validateAtExecution(order)
+    ② canExecuteNow(order)
+    ③ order.startProcess()
+    ④ dispatchItems(order)
+    ⑤ notifyResult(order)
+end note
+
+'── ④ validateAtExecution ──
+alt schedulingType == RESERVATION or RESERVATION_SALE
+    SchedulingHandler -> RevalidatorChain : validateAtExecution(order)\n→ revalidatorChain.validate(order)
+    activate RevalidatorChain
+    note right of RevalidatorChain
+        예약 접수(submitOrder) 시점 이후
+        실행 시점까지 정책이 바뀔 수 있으므로
+        OrderValidatorChain 재실행.
+        (ReservationRevalidator 포함 체인)
+    end note
+    RevalidatorChain --> SchedulingHandler : (void) or throw
+    deactivate RevalidatorChain
+    opt 재검증 실패
+        SchedulingHandler --> Orchestration : throw BusinessException
+        Orchestration --> ServiceImpl : throw BusinessException
+        ServiceImpl --> CommandSvc : throw BusinessException
+        CommandSvc --> Controller : throw BusinessException
+        Controller --> Client : 400 Bad Request
+    end
+else schedulingType == IMMEDIATE
+    SchedulingHandler -> SchedulingHandler : validateAtExecution() — no-op\n(즉시 주문은 접수 시 이미 검증 완료)
+end
+
+'── ⑤ canExecuteNow ──
+alt schedulingType == IMMEDIATE
+    SchedulingHandler -> SchedulingHandler : canExecuteNow() → true (항상)
+else schedulingType == RESERVATION or RESERVATION_SALE
+    SchedulingHandler -> SchedulingHandler : canExecuteNow()\n→ reservationDate.isAvailable(LocalDateTime.now())
+    opt 처리가능일 미도래
+        SchedulingHandler -> SchedulingHandler : [SKIP] 로그 후 return
+        SchedulingHandler --> Orchestration : (void — 처리 없이 종료)
+        Orchestration --> ServiceImpl : (void)
+        ServiceImpl -> Store : store.put(order.id, order)
+        ServiceImpl --> CommandSvc : order (state=ACKNOWLEDGED 유지)
+        CommandSvc --> Controller : order (state=ACKNOWLEDGED 유지)
+        Controller --> Client : 202 Accepted\n{ state=ACKNOWLEDGED, 처리가능일 미도래 }
+    end
+end
+
+'── ⑥ order.startProcess() ──
+SchedulingHandler -> Domain : order.startProcess()
+activate Domain
+Domain -> Domain : assertState(ACKNOWLEDGED)
+
+loop 모든 ProductOrderItem (allItems() flatMap)
+    Domain -> Item : startProcess()
+    activate Item
+    Item -> Item : assertState(ACKNOWLEDGED)\nstate = IN_PROGRESS
+    deactivate Item
+end
+
+Domain -> Domain : state = IN_PROGRESS
+Domain --> SchedulingHandler : (void)
+deactivate Domain
+
+'── ⑦ dispatchItems → OrderItemDispatcher ──
+SchedulingHandler -> Dispatcher : dispatchItems(order)\n→ dispatcher.dispatch(order)
+activate Dispatcher
+
+note right of Dispatcher
+    현재 구현: set → item 순회 (순서 정렬은 향후 반영).
+    supports(productType, orderType) 로 Processor 선택.
+    DefaultOrderItemProcessor(@Order=999)가 fallback.
+end note
+
+loop 모든 OrderSet × ProductOrderItem
+    Dispatcher -> Dispatcher : processors.stream()\n.filter(p.supports(item.productType, order.orderType))\n.findFirst()
+
+    Dispatcher -> Processor : process(item, order)
+    activate Processor
+
+    Processor -> Processor : preProcess(item, order)\n→ 공통 선처리 로직추가
+
+    Processor -> External : doProcess(item, order)\n[ProductType × OrderType별 특화 처리]\ne.g. MobileNewSubscription:\n  → ApiNumberResourceService.allocate()\n  → ApiContractService.create()
+    activate External
+
+    alt 외부 처리 성공
+        External --> Processor : 처리 결과 (성공)
+        deactivate External
+        Processor -> Processor : postProcess(item, order, true, null)
+    else 외부 처리 실패 (Exception)
+        External --> Processor : throw Exception
+        deactivate External
+        Processor -> Processor : postProcess(item, order, false, errorMessage)
+        note right of Processor
+            catch 후 postProcess() 실행.
+            이후 예외 재전파(rethrow).
+        end note
+    end
+
+    ' ── postProcess: 이력 기록 + 주문 상태 반영 ──
+    Processor -> Item : item.addHistory(\n  step=COMPLETED, success, resultCode)
+    activate Item
+    deactivate Item
+
+    Processor -> Domain : order.registerItemResult(\n  item.setId, item.id,\n  COMPLETED | FAILED, resultCode)
+    activate Domain
+
+    Domain -> Item : item.applyResult(result, resultCode)
+    activate Item
+    alt result == COMPLETED
+        Item -> Item : complete() → state = COMPLETED
+    else result == FAILED
+        Item -> Item : fail() → state = FAILED
+    end
+    deactivate Item
+
+    Domain -> Domain : evaluateAndUpdateState() [private]\n→ 전체 item 터미널 완료 여부 확인
+
+    alt 터미널 미달 item 존재
+        Domain -> Domain : 상태 변경 없음 (IN_PROGRESS 유지)
+    else 하나라도 FAILED
+        Domain -> Domain : state = FAILED
+    else 전체 COMPLETED
+        Domain -> Domain : state = COMPLETED\ncompletionDate = now()
+    end
+
+    Domain --> Processor : (void)
+    deactivate Domain
+
+    Processor --> Dispatcher : (void)
+    deactivate Processor
+
+end
+
+Dispatcher --> SchedulingHandler : (void)
+deactivate Dispatcher
+
+'── ⑧ notifyResult ──
+SchedulingHandler -> SchedulingHandler : notifyResult(order)\n→ [NOTIFY] orderId / state 로그\n  (실제: ApiNotificationService 호출)
+
+SchedulingHandler --> Orchestration : (void)
+deactivate SchedulingHandler
+Orchestration --> ServiceImpl : (void)
+deactivate Orchestration
+
+'── ⑨ 저장 및 응답 ──
+ServiceImpl -> Store : store.put(order.id, order)
+
+note right of Store
+    동기 실행 시: dispatch 완료 후 최종 상태(COMPLETED/FAILED) 저장.
+    비동기(@Async) 전환 시: IN_PROGRESS 상태로 즉시 저장.
+    결과는 H004/H005 콜백으로 수신 (UC-04).
+end note
+
+ServiceImpl --> CommandSvc : order (state=IN_PROGRESS)
+deactivate ServiceImpl
+CommandSvc --> Controller : order (state=IN_PROGRESS)
+deactivate CommandSvc
+Controller --> Client : 202 Accepted\nProductOrderRes { id, state=IN_PROGRESS, ... }
+deactivate Controller
+
+end
+
+@enduml

@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>ProductOrder 아키텍처 구조도</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', sans-serif; background: #f0f2f5; color: #1a1a2e; }
+
+  /* ── 레이아웃 ── */
+  .page { max-width: 1200px; margin: 0 auto; padding: 32px 24px; }
+  h1 { font-size: 24px; font-weight: 700; margin-bottom: 8px; color: #1a1a2e; }
+  .subtitle { color: #666; margin-bottom: 40px; font-size: 14px; }
+  h2 { font-size: 16px; font-weight: 700; margin-bottom: 16px; color: #1a1a2e; }
+
+  .section { background: #fff; border-radius: 12px; padding: 28px; margin-bottom: 28px;
+             box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+
+  /* ── 전체 흐름 ── */
+  .flow { display: flex; align-items: center; flex-wrap: wrap; gap: 0; }
+  .flow-box { background: #eef2ff; border: 2px solid #6366f1; border-radius: 8px;
+              padding: 10px 18px; font-size: 13px; font-weight: 600; color: #4338ca;
+              white-space: nowrap; }
+  .flow-box.green  { background: #ecfdf5; border-color: #10b981; color: #065f46; }
+  .flow-box.orange { background: #fff7ed; border-color: #f97316; color: #9a3412; }
+  .flow-box.red    { background: #fef2f2; border-color: #ef4444; color: #991b1b; }
+  .flow-box.gray   { background: #f8fafc; border-color: #94a3b8; color: #475569; }
+  .arrow { font-size: 20px; color: #94a3b8; padding: 0 8px; }
+  .arrow.down { display: block; text-align: center; font-size: 20px; color: #94a3b8; padding: 6px 0; }
+
+  /* ── 상태 전이 ── */
+  .states { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+  .state { border-radius: 8px; padding: 10px 16px; font-size: 12px; font-weight: 700;
+           text-align: center; min-width: 100px; }
+  .state.draft       { background:#f1f5f9; border:2px solid #94a3b8; color:#475569; }
+  .state.ack         { background:#eff6ff; border:2px solid #3b82f6; color:#1d4ed8; }
+  .state.inprogress  { background:#fefce8; border:2px solid #eab308; color:#854d0e; }
+  .state.completed   { background:#ecfdf5; border:2px solid #22c55e; color:#15803d; }
+  .state.failed      { background:#fef2f2; border:2px solid #ef4444; color:#991b1b; }
+  .state.partial     { background:#fff7ed; border:2px solid #f97316; color:#9a3412; }
+  .state.cancelled   { background:#f5f3ff; border:2px solid #8b5cf6; color:#6d28d9; }
+  .state.rejected    { background:#fdf2f8; border:2px solid #ec4899; color:#9d174d; }
+  .state .label { font-size: 11px; font-weight: 400; margin-top: 3px; opacity: 0.8; }
+
+  .transitions { font-size: 12px; }
+  .tr-row { display: flex; align-items: center; padding: 7px 0;
+            border-bottom: 1px solid #f1f5f9; gap: 12px; flex-wrap: wrap; }
+  .tr-row:last-child { border-bottom: none; }
+  .tr-method { background: #1e293b; color: #e2e8f0; padding: 3px 8px; border-radius: 4px;
+               font-family: monospace; font-size: 11px; min-width: 170px; }
+  .tr-from { color: #64748b; font-size: 12px; min-width: 140px; }
+  .tr-to   { font-weight: 600; font-size: 12px; }
+  .tr-cond { color: #94a3b8; font-size: 11px; flex: 1; }
+
+  /* ── State Pattern ── */
+  .handler-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+  .handler-card { border-radius: 8px; padding: 12px 14px; font-size: 12px; }
+  .handler-card .name  { font-weight: 700; font-size: 13px; margin-bottom: 8px; }
+  .handler-card .allow { color: #15803d; margin: 2px 0; }
+  .handler-card .deny  { color: #dc2626; margin: 2px 0; }
+  .handler-card.draft-card     { background:#f8fafc; border:1.5px solid #94a3b8; }
+  .handler-card.ack-card       { background:#eff6ff; border:1.5px solid #3b82f6; }
+  .handler-card.inprog-card    { background:#fefce8; border:1.5px solid #eab308; }
+  .handler-card.fail-card      { background:#fef2f2; border:1.5px solid #ef4444; }
+  .handler-card.partial-card   { background:#fff7ed; border:1.5px solid #f97316; }
+  .handler-card.terminal-card  { background:#f8fafc; border:1.5px dashed #94a3b8; color:#94a3b8; }
+
+  /* ── Strategy Pattern ── */
+  .strategy-grid { display: grid; grid-template-columns: 200px 1fr; gap: 20px; align-items: start; }
+  .dispatcher-box { background:#1e293b; color:#e2e8f0; border-radius:10px; padding:16px; font-size:12px; }
+  .dispatcher-box .title { font-weight:700; font-size:13px; color:#7dd3fc; margin-bottom:12px; }
+  .dispatcher-box code { background:#0f172a; padding:2px 6px; border-radius:3px; font-size:11px; color:#86efac; }
+  .processors { display:flex; flex-direction:column; gap:8px; }
+  .proc-row { display:flex; align-items:center; gap:10px; }
+  .proc-tag { font-size:11px; font-weight:600; padding:3px 8px; border-radius:4px; white-space:nowrap; min-width:90px; text-align:center; }
+  .proc-tag.mobile  { background:#dbeafe; color:#1d4ed8; }
+  .proc-tag.wire    { background:#dcfce7; color:#15803d; }
+  .proc-tag.default { background:#f1f5f9; color:#64748b; }
+  .proc-class { font-family:monospace; font-size:12px; color:#1e293b;
+                background:#f8fafc; border:1px solid #e2e8f0; border-radius:4px; padding:4px 10px; }
+
+  /* ── Template Method ── */
+  .tmpl-wrap { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+  .tmpl-card { border-radius: 10px; overflow: hidden; }
+  .tmpl-header { padding: 10px 14px; font-weight: 700; font-size: 13px; color: #fff; }
+  .tmpl-header.imm  { background: #6366f1; }
+  .tmpl-header.res  { background: #0891b2; }
+  .tmpl-header.sale { background: #0f766e; }
+  .tmpl-body { border: 1.5px solid #e2e8f0; border-top: none; border-radius: 0 0 10px 10px; padding: 12px 14px; }
+  .step { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; font-size: 12px; }
+  .step-num { background: #e2e8f0; color: #475569; border-radius: 50%; width: 20px; height: 20px;
+              display: flex; align-items: center; justify-content: center; font-size: 10px;
+              font-weight: 700; flex-shrink: 0; margin-top: 1px; }
+  .step-num.active { background: #6366f1; color: #fff; }
+  .step-text { color: #374151; line-height: 1.5; }
+  .step-text .diff { color: #6366f1; font-weight: 600; }
+  .step-text .skip { color: #94a3b8; text-decoration: line-through; }
+
+  /* ── Validator Chain ── */
+  .chain { display: flex; align-items: stretch; gap: 0; flex-wrap: wrap; }
+  .v-box { border-radius: 8px; padding: 14px 16px; font-size: 12px; min-width: 160px; }
+  .v-box .order { font-size: 18px; font-weight: 800; margin-bottom: 4px; }
+  .v-box .vname { font-weight: 700; margin-bottom: 6px; }
+  .v-box .vdesc { color: #64748b; line-height: 1.5; }
+  .v-box.v1 { background:#fef9c3; border:2px solid #fbbf24; }
+  .v-box.v2 { background:#eff6ff; border:2px solid #3b82f6; }
+  .v-box.v3 { background:#ecfdf5; border:2px solid #22c55e; }
+  .v-box.v4 { background:#f5f3ff; border:2px solid #8b5cf6; }
+  .v-arrow { display: flex; align-items: center; padding: 0 6px; color: #94a3b8; font-size: 20px; }
+  .fail-badge { display:inline-block; background:#fef2f2; color:#dc2626; border:1px solid #fca5a5;
+                border-radius:4px; padding:2px 6px; font-size:10px; font-weight:700; margin-top:6px; }
+
+  /* ── 전체 호출 흐름 ── */
+  .call-flow { position: relative; }
+  .cf-row { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0;
+            border-bottom: 1px solid #f1f5f9; }
+  .cf-row:last-child { border-bottom: none; }
+  .cf-num { background: #6366f1; color: #fff; border-radius: 50%; width: 24px; height: 24px;
+            display: flex; align-items: center; justify-content: center; font-size: 11px;
+            font-weight: 700; flex-shrink: 0; margin-top: 2px; }
+  .cf-class { font-family: monospace; font-size: 12px; color: #7c3aed; min-width: 280px; font-weight: 600; }
+  .cf-desc { font-size: 12px; color: #475569; line-height: 1.6; }
+  .cf-state { display:inline-block; padding:1px 7px; border-radius:10px; font-size:11px;
+              font-weight:600; margin-left:6px; }
+  .cf-state.s-draft { background:#f1f5f9; color:#475569; }
+  .cf-state.s-ack   { background:#dbeafe; color:#1e40af; }
+  .cf-state.s-inp   { background:#fef9c3; color:#854d0e; }
+  .cf-state.s-done  { background:#dcfce7; color:#15803d; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <h1>ProductOrder Capture &amp; Validation — 아키텍처 구조도</h1>
+  <p class="subtitle">nova-ord-pord-capvld · com.skt.bss.nova.ord.pord.capvld.internal.function.productorder.composite</p>
+
+  <!-- ① 전체 처리 흐름 -->
+  <div class="section">
+    <h2>① 전체 처리 흐름</h2>
+    <div class="flow">
+      <div class="flow-box gray">외부 호출<br><small>REST / 테스트</small></div>
+      <span class="arrow">→</span>
+      <div class="flow-box">ProductOrderCommandServiceImpl<br><small>create / saveTemp / submit / retryFailedItems</small></div>
+      <span class="arrow">→</span>
+      <div class="flow-box orange">OrderValidatorChain<br><small>L3 비즈니스 검증</small></div>
+      <span class="arrow">→</span>
+      <div class="flow-box">ProductOrderStateMachine<br><small>상태 전이 조율</small></div>
+      <span class="arrow">→</span>
+      <div class="flow-box orange">ProductOrderOrchestrationService<br><small>SchedulingType으로 핸들러 선택</small></div>
+      <span class="arrow">→</span>
+      <div class="flow-box">OrderSchedulingHandler<br><small>즉시 / 예약 / 예약판매</small></div>
+      <span class="arrow">→</span>
+      <div class="flow-box orange">OrderItemDispatcher<br><small>item별 Processor 배분</small></div>
+      <span class="arrow">→</span>
+      <div class="flow-box green">OrderItemProcessor<br><small>상품유형별 처리</small></div>
+    </div>
+  </div>
+
+  <!-- ② 주문 상태 전이 -->
+  <div class="section">
+    <h2>② ProductOrder 상태 전이</h2>
+    <div class="states">
+      <div class="state draft">DRAFT<div class="label">중간저장</div></div>
+      <div class="state ack">ACKNOWLEDGED<div class="label">저장완료</div></div>
+      <div class="state inprogress">IN_PROGRESS<div class="label">처리 중</div></div>
+      <div class="state completed">COMPLETED<div class="label">계약완료</div></div>
+      <div class="state failed">FAILED<div class="label">처리실패</div></div>
+      <div class="state partial">PARTIAL<div class="label">부분완료</div></div>
+      <div class="state cancelled">CANCELLED<div class="label">취소완료</div></div>
+      <div class="state rejected">REJECTED<div class="label">처리불가</div></div>
+    </div>
+    <div class="transitions">
+      <div class="tr-row">
+        <div class="tr-method">saveTemp()</div>
+        <div class="tr-from">DRAFT → DRAFT</div>
+        <div class="tr-cond">주문 내용 수정 및 임시저장 (상태 변경 없음)</div>
+      </div>
+      <div class="tr-row">
+        <div class="tr-method">submit()</div>
+        <div class="tr-from">DRAFT</div>
+        <span>→</span>
+        <div class="tr-to" style="color:#1d4ed8">ACKNOWLEDGED</div>
+        <div class="tr-cond">고객 서명 완료. 이후 수정 불가. items → ACKNOWLEDGED</div>
+      </div>
+      <div class="tr-row">
+        <div class="tr-method">startProcess()</div>
+        <div class="tr-from">ACKNOWLEDGED</div>
+        <span>→</span>
+        <div class="tr-to" style="color:#854d0e">IN_PROGRESS</div>
+        <div class="tr-cond">execute() 내부에서 자동 호출. items → IN_PROGRESS</div>
+      </div>
+      <div class="tr-row">
+        <div class="tr-method">registerItemResult() ×n</div>
+        <div class="tr-from">IN_PROGRESS</div>
+        <span>→</span>
+        <div class="tr-to" style="color:#15803d">COMPLETED / FAILED / PARTIAL</div>
+        <div class="tr-cond">전체 완료→COMPLETED, 전체 실패→FAILED, 혼합→PARTIAL</div>
+      </div>
+      <div class="tr-row">
+        <div class="tr-method">retryFailedItems()</div>
+        <div class="tr-from">FAILED / PARTIAL</div>
+        <span>→</span>
+        <div class="tr-to" style="color:#854d0e">IN_PROGRESS</div>
+        <div class="tr-cond">FAILED item에 retry() 전파 후 재처리 트리거</div>
+      </div>
+      <div class="tr-row">
+        <div class="tr-method">cancel()</div>
+        <div class="tr-from">DRAFT / ACKNOWLEDGED</div>
+        <span>→</span>
+        <div class="tr-to" style="color:#6d28d9">CANCELLED</div>
+        <div class="tr-cond">IN_PROGRESS 이후 취소 불가</div>
+      </div>
+      <div class="tr-row">
+        <div class="tr-method">reject()</div>
+        <div class="tr-from">ACKNOWLEDGED</div>
+        <span>→</span>
+        <div class="tr-to" style="color:#9d174d">REJECTED</div>
+        <div class="tr-cond">validation 실패 판정</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ③ State Pattern -->
+  <div class="section">
+    <h2>③ State Pattern — ProductOrderStateMachine</h2>
+    <p style="font-size:12px;color:#64748b;margin-bottom:16px;">
+      <code style="background:#f1f5f9;padding:2px 6px;border-radius:4px;">ProductOrderStateMachine</code>이 현재 상태로 핸들러를 선택 → 핸들러가 허용/거부 판단 후 도메인 메서드 위임
+    </p>
+    <div class="handler-grid">
+      <div class="handler-card draft-card">
+        <div class="name">DraftState</div>
+        <div class="allow">✅ submit()</div>
+        <div class="allow">✅ cancel()</div>
+        <div class="deny">❌ startProcess()</div>
+        <div class="deny">❌ retryFailedItems()</div>
+      </div>
+      <div class="handler-card ack-card">
+        <div class="name">AcknowledgedState</div>
+        <div class="allow">✅ startProcess()</div>
+        <div class="allow">✅ cancel()</div>
+        <div class="allow">✅ reject()</div>
+        <div class="deny">❌ submit()</div>
+        <div class="deny">❌ retryFailedItems()</div>
+      </div>
+      <div class="handler-card inprog-card">
+        <div class="name">InProgressState</div>
+        <div class="deny">❌ 모든 전이 불가</div>
+        <div style="font-size:11px;color:#92400e;margin-top:6px;">처리 중 — item 결과 수신 대기</div>
+      </div>
+      <div class="handler-card fail-card">
+        <div class="name">FailedState</div>
+        <div class="allow">✅ retryFailedItems()</div>
+        <div class="deny">❌ 나머지 모두 불가</div>
+      </div>
+      <div class="handler-card partial-card">
+        <div class="name">PartialState</div>
+        <div class="allow">✅ retryFailedItems()</div>
+        <div class="deny">❌ 나머지 모두 불가</div>
+      </div>
+      <div class="handler-card terminal-card">
+        <div class="name">Completed / Cancelled / Rejected</div>
+        <div>❌ 모든 전이 불가</div>
+        <div style="font-size:11px;margin-top:6px;">터미널 상태 — 변경 없음</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ④ Template Method Pattern -->
+  <div class="section">
+    <h2>④ Template Method Pattern — OrderSchedulingHandler</h2>
+    <p style="font-size:12px;color:#64748b;margin-bottom:16px;">
+      <code style="background:#f1f5f9;padding:2px 6px;border-radius:4px;">execute()</code> 골격은 동일. SchedulingType마다 <code style="background:#f1f5f9;padding:2px 6px;border-radius:4px;">canExecuteNow()</code>와 <code style="background:#f1f5f9;padding:2px 6px;border-radius:4px;">validateAtExecution()</code>만 달라짐
+    </p>
+    <div class="tmpl-wrap">
+      <div class="tmpl-card">
+        <div class="tmpl-header imm">ImmediateOrderHandler<br><small style="font-weight:400">SchedulingType.IMMEDIATE</small></div>
+        <div class="tmpl-body">
+          <div class="step"><div class="step-num">1</div><div class="step-text"><span class="skip">validateAtExecution()</span><br>즉시 주문 — 재검증 skip</div></div>
+          <div class="step"><div class="step-num active">2</div><div class="step-text"><span class="diff">canExecuteNow() → 항상 true</span></div></div>
+          <div class="step"><div class="step-num">3</div><div class="step-text">order.startProcess()</div></div>
+          <div class="step"><div class="step-num">4</div><div class="step-text">dispatchItems()</div></div>
+          <div class="step"><div class="step-num">5</div><div class="step-text">notifyResult()</div></div>
+        </div>
+      </div>
+      <div class="tmpl-card">
+        <div class="tmpl-header res">ReservationOrderHandler<br><small style="font-weight:400">SchedulingType.RESERVATION</small></div>
+        <div class="tmpl-body">
+          <div class="step"><div class="step-num active">1</div><div class="step-text"><span class="diff">validateAtExecution()</span><br>예약 — 실행 시점 재검증</div></div>
+          <div class="step"><div class="step-num active">2</div><div class="step-text"><span class="diff">canExecuteNow() → 처리가능일 >= now</span><br>미도래 시 여기서 return</div></div>
+          <div class="step"><div class="step-num">3</div><div class="step-text">order.startProcess()</div></div>
+          <div class="step"><div class="step-num">4</div><div class="step-text">dispatchItems()</div></div>
+          <div class="step"><div class="step-num">5</div><div class="step-text">notifyResult()</div></div>
+        </div>
+      </div>
+      <div class="tmpl-card">
+        <div class="tmpl-header sale">ReservationSaleOrderHandler<br><small style="font-weight:400">SchedulingType.RESERVATION_SALE</small></div>
+        <div class="tmpl-body">
+          <div class="step"><div class="step-num active">1</div><div class="step-text"><span class="diff">validateAtExecution()</span><br>예약판매 — 실행 시점 재검증</div></div>
+          <div class="step"><div class="step-num active">2</div><div class="step-text"><span class="diff">canExecuteNow() → 오픈일 >= now</span><br>미도래 시 여기서 return</div></div>
+          <div class="step"><div class="step-num">3</div><div class="step-text">order.startProcess()</div></div>
+          <div class="step"><div class="step-num">4</div><div class="step-text">dispatchItems()</div></div>
+          <div class="step"><div class="step-num">5</div><div class="step-text">notifyResult()</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ⑤ Strategy Pattern -->
+  <div class="section">
+    <h2>⑤ Strategy Pattern — OrderItemProcessor</h2>
+    <p style="font-size:12px;color:#64748b;margin-bottom:16px;">
+      <code style="background:#f1f5f9;padding:2px 6px;border-radius:4px;">OrderItemDispatcher</code>가 item의 ProductType + 주문의 OrderType 조합으로 담당 Processor를 선택
+    </p>
+    <div class="strategy-grid">
+      <div class="dispatcher-box">
+        <div class="title">OrderItemDispatcher</div>
+        <div style="margin-bottom:8px">① 전용 Processor 탐색</div>
+        <div style="margin-bottom:6px"><code>p.supports(ProductType, OrderType)</code></div>
+        <div style="margin-bottom:8px">② 없으면 fallback</div>
+        <div><code>orElse(defaultProcessor)</code></div>
+      </div>
+      <div class="processors">
+        <div class="proc-row">
+          <div class="proc-tag mobile">MOBILE<br>NEW_SUB</div>
+          <span style="color:#94a3b8">→</span>
+          <div class="proc-class">MobileNewSubscriptionProcessor</div>
+          <span style="font-size:11px;color:#64748b">번호할당 · 계약생성</span>
+        </div>
+        <div class="proc-row">
+          <div class="proc-tag mobile">MOBILE<br>TERMINATION</div>
+          <span style="color:#94a3b8">→</span>
+          <div class="proc-class">MobileTerminationProcessor</div>
+          <span style="font-size:11px;color:#64748b">위약금 · 환급 계산</span>
+        </div>
+        <div class="proc-row">
+          <div class="proc-tag wire">WIRE<br>NEW_SUB</div>
+          <span style="color:#94a3b8">→</span>
+          <div class="proc-class">WireNewSubscriptionProcessor</div>
+          <span style="font-size:11px;color:#64748b">설치일정 · 장비배정</span>
+        </div>
+        <div class="proc-row">
+          <div class="proc-tag default">그 외<br>모든 조합</div>
+          <span style="color:#94a3b8">→</span>
+          <div class="proc-class">DefaultOrderItemProcessor</div>
+          <span style="font-size:11px;color:#64748b">fallback — 기본 처리</span>
+        </div>
+        <div style="font-size:11px;color:#64748b;margin-top:8px;padding:8px;background:#f8fafc;border-radius:6px;">
+          새 상품유형 추가 시 <strong>OrderItemProcessor 구현체 하나</strong>만 추가하면 됩니다. 기존 코드 수정 없음.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ⑥ Validator Chain -->
+  <div class="section">
+    <h2>⑥ Validator Chain — fail-fast 순차 실행</h2>
+    <p style="font-size:12px;color:#64748b;margin-bottom:16px;">
+      order() 오름차순 정렬 후 순차 실행. 앞에서 실패하면 즉시 중단 — 뒤 Validator는 실행하지 않음
+    </p>
+    <div class="chain">
+      <div class="v-box v1">
+        <div class="order">1</div>
+        <div class="vname">DuplicateOrderValidator</div>
+        <div class="vdesc">중복 주문 감지<br>DB 조회 (외부 API 없음)</div>
+        <div class="fail-badge">fail → 즉시 중단</div>
+      </div>
+      <div class="v-arrow">→</div>
+      <div class="v-box v2">
+        <div class="order">2</div>
+        <div class="vname">CustomerQualificationValidator</div>
+        <div class="vdesc">고객 가입 자격<br>ApiCustomerService 호출</div>
+        <div class="fail-badge">fail → 즉시 중단</div>
+      </div>
+      <div class="v-arrow">→</div>
+      <div class="v-box v3">
+        <div class="order">3</div>
+        <div class="vname">ProductPolicyValidator</div>
+        <div class="vdesc">상품 정책 검증<br>변경 단건 제약 등</div>
+        <div class="fail-badge">fail → 즉시 중단</div>
+      </div>
+      <div class="v-arrow">→</div>
+      <div class="v-box v4">
+        <div class="order">4</div>
+        <div class="vname">ReservationRevalidator</div>
+        <div class="vdesc">예약 실행 시점 재검증<br>IMMEDIATE 주문은 skip</div>
+        <div class="fail-badge">fail → 즉시 중단</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ⑦ submit() 전체 호출 흐름 -->
+  <div class="section">
+    <h2>⑦ submit() 전체 호출 흐름 (즉시 주문 기준)</h2>
+    <div class="call-flow">
+      <div class="cf-row">
+        <div class="cf-num">1</div>
+        <div class="cf-class">ProductOrderCommandServiceImpl.submit()</div>
+        <div class="cf-desc">orderId로 주문 조회 → ValidatorChain 실행</div>
+      </div>
+      <div class="cf-row">
+        <div class="cf-num">2</div>
+        <div class="cf-class">OrderValidatorChain.validate()</div>
+        <div class="cf-desc">중복→자격→정책 순 검증. 실패 시 예외 발생, 이후 단계 중단</div>
+      </div>
+      <div class="cf-row">
+        <div class="cf-num">3</div>
+        <div class="cf-class">ProductOrderStateMachine.submit()</div>
+        <div class="cf-desc">DraftState → submit() 허용 → ProductOrder.submit() 위임
+          <span class="cf-state s-draft">DRAFT</span> → <span class="cf-state s-ack">ACKNOWLEDGED</span>
+          · items → ACKNOWLEDGED
+        </div>
+      </div>
+      <div class="cf-row">
+        <div class="cf-num">4</div>
+        <div class="cf-class">ProductOrderOrchestrationService.process()</div>
+        <div class="cf-desc">SchedulingType = IMMEDIATE → ImmediateOrderHandler 선택</div>
+      </div>
+      <div class="cf-row">
+        <div class="cf-num">5</div>
+        <div class="cf-class">ImmediateOrderHandler.execute()</div>
+        <div class="cf-desc">validateAtExecution() skip → canExecuteNow() = true → order.startProcess()
+          <span class="cf-state s-ack">ACKNOWLEDGED</span> → <span class="cf-state s-inp">IN_PROGRESS</span>
+        </div>
+      </div>
+      <div class="cf-row">
+        <div class="cf-num">6</div>
+        <div class="cf-class">OrderItemDispatcher.dispatch()</div>
+        <div class="cf-desc">각 item별 ProductType + 주문의 OrderType으로 Processor 선택 후 process()</div>
+      </div>
+      <div class="cf-row">
+        <div class="cf-num">7</div>
+        <div class="cf-class">AbstractOrderItemProcessor.process()</div>
+        <div class="cf-desc">preProcess() → doProcess() → postProcess() → order.registerItemResult()</div>
+      </div>
+      <div class="cf-row">
+        <div class="cf-num">8</div>
+        <div class="cf-class">ProductOrder.evaluateAndUpdateState()</div>
+        <div class="cf-desc">모든 item 터미널 상태 확인 → 전체 완료 시
+          <span class="cf-state s-inp">IN_PROGRESS</span> → <span class="cf-state s-done">COMPLETED</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

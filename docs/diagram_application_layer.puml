@@ -1,0 +1,238 @@
+@startuml application_layer_diagram
+skinparam dpi 300
+title Application Layer — Validation / Scheduling / Processor
+
+top to bottom direction
+
+skinparam classAttributeIconSize 0
+skinparam classFontSize 12
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam class {
+    BackgroundColor White
+    BorderColor #555555
+    ArrowColor #333333
+    HeaderBackgroundColor #DDEEFF
+}
+skinparam note {
+    BackgroundColor #FFFDE7
+    BorderColor #AAAAAA
+}
+
+' ═══════════════════════════════════════════
+' VALIDATION
+' ═══════════════════════════════════════════
+package "application.validation" #F5F5FF {
+
+    interface CreateOrderValidator <<Chain>> {
+        + order() : int
+        + validate(command : CreateOrderCommand)
+    }
+
+    interface OrderValidator <<Chain>> {
+        + order() : int
+        + validate(order : ProductOrder)
+    }
+
+    class CreateOrderValidatorChain {
+        - validators : List<CreateOrderValidator>
+        + validate(command) : void
+    }
+
+    class OrderValidatorChain {
+        - validators : List<OrderValidator>
+        + validate(order) : void
+    }
+
+    class RequiredFieldValidator {
+        + order() : 1
+        + validate(command)
+    }
+
+    class ReservationDateValidator {
+        + order() : 2
+        + validate(command)
+    }
+
+    class DuplicateOrderValidator {
+        + order() : 1
+        + validate(order)
+    }
+
+    class CustomerQualificationValidator {
+        + order() : 2
+        + validate(order)
+    }
+
+    class ProductPolicyValidator {
+        + order() : 3
+        + validate(order)
+    }
+
+    class ChangeOrderSingleItemValidator {
+        + order() : 4
+        + validate(order)
+    }
+
+    class ReservationRevalidator {
+        + order() : 4
+        + validate(order)
+    }
+
+    note bottom of ReservationRevalidator
+        IMMEDIATE 주문은 skip.
+        예약 계열만 실행 시점 재검증.
+    end note
+}
+
+' ═══════════════════════════════════════════
+' SCHEDULING
+' ═══════════════════════════════════════════
+package "application.scheduling" #F5FFF5 {
+
+    abstract class OrderSchedulingHandler <<Template Method>> {
+        + {abstract} schedulingType() : SchedulingType
+        + {abstract} canExecuteNow(order) : boolean
+        # validateAtExecution(order) : void
+        # {abstract} dispatchItems(order) : void
+        # notifyResult(order) : void
+        + <<final>> execute(order) : void
+    }
+
+    note right of OrderSchedulingHandler
+        execute() 흐름:
+        1. validateAtExecution()
+        2. canExecuteNow() → false면 SKIP
+        3. order.startProcess()
+        4. dispatchItems()
+        5. notifyResult()
+    end note
+
+    class ImmediateOrderHandler {
+        + schedulingType() : IMMEDIATE
+        + canExecuteNow() : true
+        # dispatchItems(order)
+    }
+
+    class ReservationOrderHandler {
+        + schedulingType() : RESERVATION
+        + canExecuteNow() : reservationDate 도래 여부
+        # validateAtExecution() : revalidatorChain
+        # dispatchItems(order)
+    }
+
+    class ReservationSaleOrderHandler {
+        + schedulingType() : RESERVATION_SALE
+        + canExecuteNow() : reservationDate 도래 여부
+        # validateAtExecution() : revalidatorChain
+        # dispatchItems(order)
+    }
+
+    class OrderItemDispatcher {
+        - processors : List<OrderItemProcessor>
+        + dispatch(order) : void
+        - process(item, order) : void
+    }
+
+    note bottom of OrderItemDispatcher
+        supports()=true인 첫 번째 Processor 선택.
+        @Order 오름차순, Default(999)가 fallback.
+    end note
+}
+
+' ═══════════════════════════════════════════
+' PROCESSOR
+' ═══════════════════════════════════════════
+package "application.processor" #FFF5F5 {
+
+    interface OrderItemProcessor <<Strategy>> {
+        + supports(productType, orderType) : boolean
+        + process(item, order) : void
+    }
+
+    abstract class AbstractOrderItemProcessor <<Template Method>> {
+        + <<final>> process(item, order) : void
+        # preProcess(item, order) : void
+        # {abstract} doProcess(item, order) : void
+        # postProcess(item, order, success, errorMsg) : void
+    }
+
+    note right of AbstractOrderItemProcessor
+        process() 흐름:
+        1. preProcess() — (공통)선처리 : 이력등록 등등
+        2. doProcess()  — 업무X상품별 특화 처리
+        3. postProcess() — (공통)후처리 : 상태 반영 등등
+    end note
+
+    class DefaultOrderItemProcessor {
+        + supports() : true (항상)
+        # doProcess(item, order)
+    }
+
+    class MobileNewSubscriptionProcessor {
+        + supports() : MOBILE + NEW_SUBSCRIPTION
+        # doProcess() : 번호예약·관리번호생성
+    }
+
+    class MobileTerminationProcessor {
+        + supports() : MOBILE + TERMINATION
+        # doProcess() : 위약금·환급 계산
+    }
+
+    class WireNewSubscriptionProcessor {
+        + supports() : WIRE + NEW_SUBSCRIPTION
+        # doProcess() : 설치일정·장비배정
+    }
+}
+
+' ═══════════════════════════════════════════
+' 관계 — Validation
+' ═══════════════════════════════════════════
+CreateOrderValidatorChain o-- CreateOrderValidator : contains (sorted by order())
+OrderValidatorChain       o-- OrderValidator       : contains (sorted by order())
+
+CreateOrderValidator <|.. RequiredFieldValidator
+CreateOrderValidator <|.. ReservationDateValidator
+
+OrderValidator <|.. DuplicateOrderValidator
+OrderValidator <|.. CustomerQualificationValidator
+OrderValidator <|.. ProductPolicyValidator
+OrderValidator <|.. ChangeOrderSingleItemValidator
+OrderValidator <|.. ReservationRevalidator
+
+' ═══════════════════════════════════════════
+' 관계 — Scheduling
+' ═══════════════════════════════════════════
+OrderSchedulingHandler <|-- ImmediateOrderHandler
+OrderSchedulingHandler <|-- ReservationOrderHandler
+OrderSchedulingHandler <|-- ReservationSaleOrderHandler
+
+ImmediateOrderHandler       --> OrderItemDispatcher : uses
+ReservationOrderHandler     --> OrderItemDispatcher : uses
+ReservationSaleOrderHandler --> OrderItemDispatcher : uses
+
+ReservationOrderHandler     --> OrderValidatorChain : revalidatorChain
+ReservationSaleOrderHandler --> OrderValidatorChain : revalidatorChain
+
+' ═══════════════════════════════════════════
+' 관계 — Processor
+' ═══════════════════════════════════════════
+OrderItemProcessor <|.. AbstractOrderItemProcessor
+
+AbstractOrderItemProcessor <|-- DefaultOrderItemProcessor
+AbstractOrderItemProcessor <|-- MobileNewSubscriptionProcessor
+AbstractOrderItemProcessor <|-- MobileTerminationProcessor
+AbstractOrderItemProcessor <|-- WireNewSubscriptionProcessor
+
+' ═══════════════════════════════════════════
+' 관계 — Scheduling → Processor
+' ═══════════════════════════════════════════
+OrderItemDispatcher --> OrderItemProcessor : delegates\n(supports() 기준 선택)
+
+' ═══════════════════════════════════════════
+' 레이아웃 — 패키지 세로 배열 강제
+' ═══════════════════════════════════════════
+OrderValidatorChain    -[hidden]down-> OrderSchedulingHandler
+OrderItemDispatcher    -[hidden]down-> OrderItemProcessor
+
+@enduml

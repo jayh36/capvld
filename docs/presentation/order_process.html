@@ -1,0 +1,1120 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>차세대 BSS 주문 도메인 — 처리 흐름</title>
+<style>
+:root {
+  --bg:#07090F; --surface:#0F1623; --surface2:#161E2E; --surface3:#1C2538;
+  --border:#1E2D45; --border2:#2A3A56;
+  --text:#EFF3FA; --text2:#8BA3C4; --text3:#4A6380;
+  --primary:#3D8EF5; --primary-dim:#1A3D6B;
+  --success:#16C77E; --success-dim:#0B3D2A;
+  --warn:#F5A623; --warn-dim:#3D2A0A;
+  --err:#F5534A; --err-dim:#3D110E;
+  --orange:#F97316; --orange-dim:#3D1A05;
+  --purple:#A855F7; --purple-dim:#2D1250;
+  --c-draft:#7A8FA6; --c-draft-bg:#131E2B;
+  --c-ack:#3D8EF5; --c-ack-bg:#0F2040;
+  --c-prog:#F5A623; --c-prog-bg:#2B1E06;
+  --c-comp:#16C77E; --c-comp-bg:#062619;
+  --c-fail:#F5534A; --c-fail-bg:#2B0806;
+  --c-part:#F97316; --c-part-bg:#2B1206;
+  --c-cancel:#7A8FA6; --c-cancel-bg:#131E2B;
+  --c-rej:#DC3545; --c-rej-bg:#2B0609;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',-apple-system,'Noto Sans KR',sans-serif;background:var(--bg);color:var(--text);line-height:1.6;overflow-x:hidden}
+a{color:inherit;text-decoration:none}
+
+/* ── HEADER ── */
+.hdr{background:linear-gradient(135deg,#07090F 0%,#0D1425 60%,#111E35 100%);border-bottom:1px solid var(--border);padding:16px 40px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:200;backdrop-filter:blur(12px)}
+.hdr-left{display:flex;align-items:center;gap:14px}
+.hdr-icon{width:36px;height:36px;border-radius:8px;background:linear-gradient(135deg,var(--primary),#6B48FF);display:flex;align-items:center;justify-content:center;font-size:18px;box-shadow:0 0 16px rgba(61,142,245,.4)}
+.hdr-ttl{font-size:17px;font-weight:700;letter-spacing:-.3px}
+.hdr-sub{font-size:11px;color:var(--text3);margin-top:1px;letter-spacing:.3px}
+.hdr-right{display:flex;gap:8px;align-items:center}
+.chip{background:var(--surface2);border:1px solid var(--border2);border-radius:6px;padding:5px 12px;font-size:11px;color:var(--text2);font-weight:500}
+.chip.live{border-color:var(--success);color:var(--success);position:relative;padding-left:20px}
+.chip.live::before{content:'';position:absolute;left:8px;top:50%;transform:translateY(-50%);width:6px;height:6px;border-radius:50%;background:var(--success);animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1;box-shadow:0 0 0 0 rgba(22,199,126,.4)}50%{opacity:.8;box-shadow:0 0 0 6px rgba(22,199,126,0)}}
+
+/* ── TABS ── */
+.tab-nav{background:var(--surface);border-bottom:1px solid var(--border);padding:0 40px;display:flex;gap:0;overflow-x:auto}
+.tab-btn{padding:13px 22px;border:none;background:none;color:var(--text3);font-size:13.5px;cursor:pointer;border-bottom:3px solid transparent;transition:all .2s;font-weight:500;white-space:nowrap;letter-spacing:-.1px}
+.tab-btn:hover{color:var(--text2)}
+.tab-btn.active{color:var(--primary);border-bottom-color:var(--primary)}
+.tab-content{display:none;padding:36px 40px;max-width:1160px;margin:0 auto;animation:fadeIn .3s ease}
+.tab-content.active{display:block}
+@keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+
+/* ── TYPOGRAPHY ── */
+.sec-ttl{font-size:21px;font-weight:700;margin-bottom:6px;letter-spacing:-.4px}
+.sec-sub{color:var(--text2);font-size:13px;margin-bottom:28px;line-height:1.5}
+.card-ttl{font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:1px;margin-bottom:12px}
+
+/* ── CARDS ── */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:22px}
+.card-sm{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:14px 18px}
+.grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.grid-2{display:grid;grid-template-columns:repeat(2,1fr);gap:18px}
+
+/* ── STATE BADGES ── */
+.sb{display:inline-block;padding:2px 10px;border-radius:20px;font-size:11px;font-weight:700;letter-spacing:.5px;border:1px solid}
+.sb-DRAFT{background:var(--c-draft-bg);color:var(--c-draft);border-color:var(--c-draft)}
+.sb-ACKNOWLEDGED{background:var(--c-ack-bg);color:var(--c-ack);border-color:var(--c-ack)}
+.sb-IN_PROGRESS{background:var(--c-prog-bg);color:var(--c-prog);border-color:var(--c-prog)}
+.sb-COMPLETED{background:var(--c-comp-bg);color:var(--c-comp);border-color:var(--c-comp)}
+.sb-FAILED{background:var(--c-fail-bg);color:var(--c-fail);border-color:var(--c-fail)}
+.sb-PARTIAL{background:var(--c-part-bg);color:var(--c-part);border-color:var(--c-part)}
+.sb-CANCELLED{background:var(--c-cancel-bg);color:var(--c-cancel);border-color:var(--c-cancel)}
+.sb-REJECTED{background:var(--c-rej-bg);color:var(--c-rej);border-color:var(--c-rej)}
+
+/* ── DOMAIN TAB ── */
+.agg-tree{display:flex;flex-direction:column;gap:0}
+.agg-root{background:linear-gradient(135deg,var(--primary-dim),#0A1A35);border:1px solid var(--primary);border-radius:10px;padding:18px 22px;position:relative}
+.agg-root::after{content:'';position:absolute;left:40px;bottom:-20px;width:2px;height:20px;background:var(--border2)}
+.agg-children{display:flex;gap:14px;padding-top:20px;padding-left:0;position:relative}
+.agg-children::before{content:'';position:absolute;top:0;left:40px;right:calc(100% - 40px - (100% - 40px)*0.5 + 7px);height:2px;background:var(--border2)}
+.agg-child{flex:1;position:relative}
+.agg-child::before{content:'';position:absolute;top:-20px;left:40px;width:2px;height:20px;background:var(--border2)}
+.agg-node{background:var(--surface2);border:1px solid var(--border2);border-radius:10px;padding:16px 18px}
+.agg-grandchildren{margin-top:10px;display:flex;flex-direction:column;gap:8px;padding-left:16px;border-left:2px solid var(--border2)}
+.agg-leaf{background:var(--surface3);border:1px solid var(--border);border-radius:8px;padding:10px 14px;font-size:12px;color:var(--text2)}
+.agg-label{font-size:13px;font-weight:700;margin-bottom:4px}
+.agg-role{font-size:11px;color:var(--text3);font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+.agg-props{margin-top:10px;display:flex;flex-wrap:wrap;gap:5px}
+.prop-chip{background:var(--surface3);border:1px solid var(--border);border-radius:4px;padding:2px 8px;font-size:11px;color:var(--text2)}
+.vo-section{margin-top:28px}
+.vo-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+.vo-card{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:12px 14px}
+.vo-name{font-size:12px;font-weight:700;color:var(--text);margin-bottom:4px}
+.vo-desc{font-size:11px;color:var(--text3)}
+
+/* ── STATE MACHINE TAB ── */
+.state-layout{display:grid;grid-template-columns:1fr 280px;gap:20px;align-items:start}
+.svg-wrap{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;padding:8px}
+#state-svg{width:100%;height:auto}
+.state-info{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px;min-height:300px}
+.si-placeholder{color:var(--text3);font-size:13px;text-align:center;padding-top:60px}
+.si-state-name{font-size:18px;font-weight:700;margin-bottom:8px}
+.si-desc{font-size:13px;color:var(--text2);margin-bottom:16px;line-height:1.6}
+.si-allowed{font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:1px;margin-bottom:8px}
+.si-event{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--surface2);border:1px solid var(--border);border-radius:6px;margin-bottom:6px;font-size:12px}
+.si-arrow{color:var(--primary)}
+.state-legend{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+
+/* ── SIMULATOR TAB ── */
+.sim-layout{display:grid;grid-template-columns:1fr 340px;gap:20px;align-items:start}
+.sim-controls{display:flex;gap:8px;margin-bottom:20px;align-items:center}
+.scen-btn{padding:8px 16px;border:1px solid var(--border2);background:var(--surface2);border-radius:8px;color:var(--text2);font-size:13px;cursor:pointer;transition:all .2s;font-weight:500}
+.scen-btn:hover{border-color:var(--primary);color:var(--primary)}
+.scen-btn.active{border-color:var(--primary);background:var(--primary-dim);color:var(--primary)}
+.sim-order-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:22px;position:sticky;top:80px}
+.sim-order-id{font-size:11px;color:var(--text3);font-weight:600;letter-spacing:1px;margin-bottom:8px}
+.sim-order-state{font-size:22px;font-weight:700;margin-bottom:4px;transition:all .4s}
+.sim-order-items{margin-top:16px}
+.sim-item-row{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--surface2);border:1px solid var(--border);border-radius:6px;margin-bottom:6px;font-size:12px;transition:all .3s}
+.sim-item-state-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;transition:background .3s}
+.sim-meta{font-size:11px;color:var(--text3);margin-top:14px;line-height:1.7}
+.sim-steps-wrap{display:flex;flex-direction:column;gap:0}
+.sim-step{display:flex;gap:16px;position:relative}
+.sim-step:not(:last-child)::after{content:'';position:absolute;left:19px;top:42px;bottom:-10px;width:2px;background:var(--border)}
+.sim-step-num{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0;border:2px solid var(--border2);background:var(--surface2);color:var(--text3);z-index:1;transition:all .3s}
+.sim-step.done .sim-step-num{background:var(--success-dim);border-color:var(--success);color:var(--success)}
+.sim-step.active .sim-step-num{background:var(--primary-dim);border-color:var(--primary);color:var(--primary);animation:ringPulse 1.5s infinite}
+@keyframes ringPulse{0%,100%{box-shadow:0 0 0 0 rgba(61,142,245,.4)}50%{box-shadow:0 0 0 8px rgba(61,142,245,0)}}
+.sim-step-body{padding-bottom:22px;flex:1}
+.sim-step-title{font-size:13px;font-weight:600;margin-bottom:4px;color:var(--text)}
+.sim-step.done .sim-step-title{color:var(--text3)}
+.sim-step.pending .sim-step-title{color:var(--text3)}
+.sim-step-api{font-family:monospace;font-size:11px;background:var(--surface2);border:1px solid var(--border);border-radius:5px;padding:6px 10px;margin-bottom:6px;color:var(--warn);display:inline-block}
+.sim-step-detail{font-size:12px;color:var(--text2);line-height:1.6;border-left:2px solid var(--border);padding-left:10px}
+.sim-step.pending .sim-step-detail,.sim-step.pending .sim-step-api{display:none}
+.sim-nav{display:flex;gap:10px;margin-top:20px}
+.nav-btn{padding:9px 20px;border-radius:8px;border:1px solid var(--border2);background:var(--surface2);color:var(--text2);cursor:pointer;font-size:13px;font-weight:500;transition:all .2s}
+.nav-btn:hover:not(:disabled){border-color:var(--primary);color:var(--primary)}
+.nav-btn:disabled{opacity:.35;cursor:not-allowed}
+.nav-btn.primary{background:var(--primary-dim);border-color:var(--primary);color:var(--primary)}
+.nav-btn.primary:hover:not(:disabled){background:var(--primary);color:#fff}
+.sim-progress{display:flex;align-items:center;gap:8px;margin-left:auto}
+.sim-prog-track{width:120px;height:4px;background:var(--surface3);border-radius:2px;overflow:hidden}
+.sim-prog-fill{height:100%;background:var(--primary);border-radius:2px;transition:width .4s ease}
+.sim-prog-label{font-size:11px;color:var(--text3)}
+
+/* ── ARCHITECTURE TAB ── */
+.arch-layers{display:flex;flex-direction:column;gap:0}
+.arch-layer{border:1px solid var(--border2);border-radius:10px;padding:18px 22px;position:relative;overflow:hidden}
+.arch-layer::before{content:'';position:absolute;left:0;top:0;bottom:0;width:4px}
+.arch-layer-presentation::before{background:var(--purple)}
+.arch-layer-contract::before{background:var(--primary)}
+.arch-layer-application::before{background:var(--warn)}
+.arch-layer-domain::before{background:var(--success)}
+.arch-layer + .arch-layer{margin-top:8px}
+.arch-layer-label{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px}
+.arch-comps{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
+.arch-comp{background:var(--surface3);border:1px solid var(--border);border-radius:6px;padding:6px 12px;font-size:12px;color:var(--text2)}
+.arch-arrow-down{text-align:center;padding:6px 0;color:var(--text3);font-size:18px}
+.flow-diagram{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:24px;margin-top:20px}
+.flow-title{font-size:14px;font-weight:700;margin-bottom:18px;color:var(--text)}
+.flow-row{display:flex;align-items:center;gap:0;margin-bottom:6px}
+.flow-box{background:var(--surface2);border:1px solid var(--border2);border-radius:8px;padding:10px 16px;font-size:12px;font-weight:600;color:var(--text);text-align:center;white-space:nowrap}
+.flow-box.highlight{border-color:var(--primary);color:var(--primary);background:var(--primary-dim)}
+.flow-box.success{border-color:var(--success);color:var(--success);background:var(--success-dim)}
+.flow-box.warn{border-color:var(--warn);color:var(--warn);background:var(--warn-dim)}
+.flow-arrow{padding:0 8px;color:var(--text3);font-size:14px;flex-shrink:0}
+.flow-label{font-size:10px;color:var(--text3);text-align:center;margin-top:3px}
+.flow-branch{display:flex;flex-direction:column;gap:6px;position:relative;padding-left:20px;border-left:2px dashed var(--border2)}
+
+/* ── PRIORITY TAB ── */
+.pri-group{border:1px solid var(--border2);border-radius:10px;padding:18px 22px;margin-bottom:12px;position:relative;overflow:hidden}
+.pri-group::before{content:'';position:absolute;left:0;top:0;bottom:0;width:4px;border-radius:4px 0 0 4px}
+.pri-1::before{background:var(--err)}
+.pri-2::before{background:var(--warn)}
+.pri-3::before{background:var(--success)}
+.pri-4::before{background:var(--text3)}
+.pri-rank{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px}
+.pri-1 .pri-rank{color:var(--err)}
+.pri-2 .pri-rank{color:var(--warn)}
+.pri-3 .pri-rank{color:var(--success)}
+.pri-4 .pri-rank{color:var(--text3)}
+.pri-ttl{font-size:15px;font-weight:700;margin-bottom:8px}
+.code-chips{display:flex;flex-wrap:wrap;gap:6px}
+.code-chip{background:var(--surface3);border:1px solid var(--border);border-radius:5px;padding:4px 10px;font-size:11px;font-family:monospace;color:var(--text2)}
+.sub-rules{margin-top:16px}
+.sub-rule-row{display:flex;align-items:flex-start;gap:12px;padding:10px 14px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;margin-bottom:6px}
+.sub-rule-rank{width:36px;height:36px;border-radius:50%;border:2px solid var(--border2);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0;color:var(--text2)}
+.sub-rule-body{flex:1}
+.sub-rule-name{font-size:13px;font-weight:600;margin-bottom:2px}
+.sub-rule-desc{font-size:12px;color:var(--text2)}
+
+/* ── DIVIDERS ── */
+.divider{border:none;border-top:1px solid var(--border);margin:24px 0}
+.mt16{margin-top:16px}.mt20{margin-top:20px}.mt8{margin-top:8px}
+.mb8{margin-bottom:8px}.mb12{margin-bottom:12px}.mb4{margin-bottom:4px}
+.flex-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.text-sm{font-size:12px}.text-xs{font-size:11px}.text-muted{color:var(--text2)}
+.mono{font-family:monospace}
+
+/* ── TOOLTIP ── */
+[data-tip]{position:relative;cursor:pointer}
+[data-tip]:hover::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);background:#1C2538;border:1px solid var(--border2);border-radius:6px;padding:5px 10px;font-size:11px;color:var(--text2);white-space:nowrap;z-index:100;pointer-events:none}
+</style>
+</head>
+<body>
+
+<!-- ── HEADER ── -->
+<header class="hdr">
+  <div class="hdr-left">
+    <div class="hdr-icon">📦</div>
+    <div>
+      <div class="hdr-ttl">차세대 BSS 주문 도메인</div>
+      <div class="hdr-sub">nova-ord-pord-capvld · DDD + SBA · TMF622 v5</div>
+    </div>
+  </div>
+  <div class="hdr-right">
+    <span class="chip">ProductOrder Aggregate</span>
+    <span class="chip live">v1.2</span>
+    <span class="chip">2026-05-14</span>
+  </div>
+</header>
+
+<!-- ── TAB NAV ── -->
+<nav class="tab-nav">
+  <button class="tab-btn active" onclick="showTab('domain')">🏗 도메인 모델</button>
+  <button class="tab-btn" onclick="showTab('state')">🔄 상태 전이</button>
+  <button class="tab-btn" onclick="showTab('sim')">▶ 처리 시뮬레이터</button>
+  <button class="tab-btn" onclick="showTab('arch')">🛠 처리 아키텍처</button>
+  <button class="tab-btn" onclick="showTab('priority')">📊 처리 우선순위</button>
+</nav>
+
+<!-- ══════════════════════════════════════════════════════════════ -->
+<!-- TAB 1: 도메인 모델 -->
+<!-- ══════════════════════════════════════════════════════════════ -->
+<section class="tab-content active" id="tab-domain">
+  <div class="sec-ttl">ProductOrder 도메인 모델</div>
+  <div class="sec-sub">DDD 원칙에 따라 <strong>ProductOrder</strong>를 Aggregate Root로 설계. OrderSet → ProductOrderItem 계층 구조로 SET 단위 독립 관리.</div>
+
+  <!-- Aggregate Hierarchy -->
+  <div class="card mb8" style="padding:28px">
+    <div class="card-ttl">Aggregate 계층 구조</div>
+    <!-- Root -->
+    <div style="display:flex;gap:0;flex-direction:column;gap:12px">
+      <div class="agg-root">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+          <span style="background:linear-gradient(135deg,var(--primary),#6B48FF);border-radius:6px;padding:3px 10px;font-size:11px;font-weight:700;color:#fff">Aggregate Root</span>
+          <span style="font-size:17px;font-weight:700">ProductOrder</span>
+          <span class="sb sb-DRAFT" style="margin-left:auto">DRAFT</span>
+        </div>
+        <div class="agg-props">
+          <span class="prop-chip">id</span><span class="prop-chip">tenantId</span><span class="prop-chip">customerId</span>
+          <span class="prop-chip">orderType</span><span class="prop-chip">schedulingType</span><span class="prop-chip">state</span>
+          <span class="prop-chip">reservationDate</span><span class="prop-chip">expiryDate</span><span class="prop-chip">creationDate</span>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px">
+        <!-- OrderSet -->
+        <div style="grid-column:span 2">
+          <div class="agg-node" style="border-color:var(--primary);background:var(--primary-dim)">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+              <span style="background:var(--primary-dim);border:1px solid var(--primary);border-radius:4px;padding:2px 8px;font-size:10px;font-weight:700;color:var(--primary)">Entity</span>
+              <span style="font-size:14px;font-weight:700">OrderSet</span>
+              <span style="font-size:11px;color:var(--text3);margin-left:auto">0..*</span>
+            </div>
+            <div class="agg-props">
+              <span class="prop-chip">setId</span><span class="prop-chip">channel</span>
+              <span class="prop-chip">orderPrice</span><span class="prop-chip">setProcessingState</span>
+            </div>
+            <div style="margin-top:12px;display:flex;flex-direction:column;gap:6px">
+              <div class="agg-node" style="background:var(--surface3);border-color:var(--success)">
+                <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+                  <span style="border:1px solid var(--success);border-radius:4px;padding:2px 8px;font-size:10px;font-weight:700;color:var(--success)">Entity</span>
+                  <span style="font-size:13px;font-weight:700">ProductOrderItem</span>
+                  <span style="font-size:11px;color:var(--text3);margin-left:auto">1..*</span>
+                </div>
+                <div class="agg-props">
+                  <span class="prop-chip">id</span><span class="prop-chip">productType</span>
+                  <span class="prop-chip">contractChangeCode</span><span class="prop-chip">itemState</span>
+                  <span class="prop-chip">productOfferingRef</span><span class="prop-chip">numberResourceRef</span>
+                </div>
+                <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">
+                  <span class="agg-leaf" style="flex:1">ValidationResult[ ]<br><span style="color:var(--text3)">체크결과 목록</span></span>
+                  <span class="agg-leaf" style="flex:1">ProcessingHistory[ ]<br><span style="color:var(--text3)">처리단계 이력</span></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Value Objects Column -->
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <div class="agg-node" style="background:var(--surface2)">
+            <div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">관계 정보</div>
+            <div class="agg-leaf mb8">RelatedParty[ ]<br><span style="color:var(--text3)">당사자 (계약자·사용자 등)</span></div>
+            <div class="agg-leaf">OrderRelationship[ ]<br><span style="color:var(--text3)">주문간 연관 (묶음·부모 등)</span></div>
+          </div>
+          <div class="agg-node" style="background:var(--surface2)">
+            <div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">메타</div>
+            <div class="agg-leaf mb8">Note[ ]<br><span style="color:var(--text3)">주문 메모</span></div>
+            <div class="agg-leaf">DateRange<br><span style="color:var(--text3)">예약 처리가능 기간</span></div>
+          </div>
+        </div>
+
+        <!-- Stats Column -->
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <div class="card-sm" style="text-align:center">
+            <div style="font-size:32px;font-weight:700;color:var(--primary);line-height:1">8</div>
+            <div style="font-size:11px;color:var(--text3);margin-top:4px">주문 상태</div>
+          </div>
+          <div class="card-sm" style="text-align:center">
+            <div style="font-size:32px;font-weight:700;color:var(--success);line-height:1">8</div>
+            <div style="font-size:11px;color:var(--text3);margin-top:4px">REST 엔드포인트</div>
+          </div>
+          <div class="card-sm" style="text-align:center">
+            <div style="font-size:32px;font-weight:700;color:var(--warn);line-height:1">5</div>
+            <div style="font-size:11px;color:var(--text3);margin-top:4px">상품 유형</div>
+          </div>
+          <div class="card-sm" style="text-align:center">
+            <div style="font-size:32px;font-weight:700;color:var(--orange);line-height:1">3</div>
+            <div style="font-size:11px;color:var(--text3);margin-top:4px">검증 계층</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Enum Types -->
+  <hr class="divider">
+  <div class="card-ttl">주요 열거형 타입</div>
+  <div class="grid-2 mt8">
+    <div class="card-sm">
+      <div style="font-size:12px;font-weight:700;color:var(--primary);margin-bottom:8px">OrderType — 주문 업무 분류</div>
+      <div class="flex-row">
+        <span class="code-chip">NEW_SUBSCRIPTION</span><span class="code-chip">CHANGE</span><span class="code-chip">TERMINATION</span>
+        <span class="code-chip">SUSPENSION</span><span class="code-chip">RESUME</span><span class="code-chip">USAGE_PURCHASE</span>
+      </div>
+    </div>
+    <div class="card-sm">
+      <div style="font-size:12px;font-weight:700;color:var(--warn);margin-bottom:8px">SchedulingType — 처리 시점 유형</div>
+      <div class="flex-row">
+        <span class="code-chip">IMMEDIATE</span><span class="code-chip">RESERVATION</span><span class="code-chip">RESERVATION_SALE</span>
+      </div>
+    </div>
+    <div class="card-sm">
+      <div style="font-size:12px;font-weight:700;color:var(--success);margin-bottom:8px">ProductType — 상품 유형</div>
+      <div class="flex-row">
+        <span class="code-chip">MOBILE</span><span class="code-chip">WIRE</span><span class="code-chip">DEVICE</span>
+        <span class="code-chip">TECH</span><span class="code-chip">ALLIANCE</span>
+      </div>
+    </div>
+    <div class="card-sm">
+      <div style="font-size:12px;font-weight:700;color:var(--purple);margin-bottom:8px">ContractChangeCode — 아이템 업무 코드</div>
+      <div class="flex-row">
+        <span class="code-chip">NEW_SUBSCRIPTION</span><span class="code-chip">MNP</span><span class="code-chip">RATE_PLAN_CHANGE</span>
+        <span class="code-chip">IMMEDIATE_TERMINATION</span><span class="code-chip">DEVICE_PURCHASE</span><span class="code-chip">… 10종</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════ -->
+<!-- TAB 2: 상태 전이 -->
+<!-- ══════════════════════════════════════════════════════════════ -->
+<section class="tab-content" id="tab-state">
+  <div class="sec-ttl">ProductOrder 상태 전이</div>
+  <div class="sec-sub">상태를 클릭하면 허용 이벤트와 전이 규칙을 확인할 수 있습니다.</div>
+  <div class="state-layout">
+    <div class="svg-wrap">
+      <svg id="state-svg" viewBox="0 0 920 400" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+            <path d="M0,0 L0,6 L8,3 z" fill="#4A6380"/>
+          </marker>
+          <marker id="arr-p" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+            <path d="M0,0 L0,6 L8,3 z" fill="#3D8EF5"/>
+          </marker>
+          <marker id="arr-e" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+            <path d="M0,0 L0,6 L8,3 z" fill="#F5534A"/>
+          </marker>
+          <marker id="arr-w" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+            <path d="M0,0 L0,6 L8,3 z" fill="#F5A623"/>
+          </marker>
+          <filter id="glow"><feGaussianBlur stdDeviation="3" result="coloredBlur"/><feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        </defs>
+        <!-- Arrows drawn by JS -->
+        <g id="arrows"></g>
+        <!-- Nodes drawn by JS -->
+        <g id="nodes"></g>
+      </svg>
+    </div>
+    <div class="state-info" id="state-info">
+      <div class="si-placeholder">← 상태를 클릭하면<br>상세 정보가 표시됩니다</div>
+    </div>
+  </div>
+
+  <!-- Legend -->
+  <div class="state-legend mt20">
+    <span style="font-size:11px;color:var(--text3);font-weight:700;margin-right:4px">상태 범례:</span>
+    <span class="sb sb-DRAFT">DRAFT</span>
+    <span class="sb sb-ACKNOWLEDGED">ACKNOWLEDGED</span>
+    <span class="sb sb-IN_PROGRESS">IN_PROGRESS</span>
+    <span class="sb sb-COMPLETED">COMPLETED</span>
+    <span class="sb sb-PARTIAL">PARTIAL</span>
+    <span class="sb sb-FAILED">FAILED</span>
+    <span class="sb sb-CANCELLED">CANCELLED</span>
+    <span class="sb sb-REJECTED">REJECTED</span>
+  </div>
+
+  <!-- Transition Table -->
+  <div class="card mt20">
+    <div class="card-ttl">상태전이 매트릭스</div>
+    <div style="overflow-x:auto;margin-top:8px">
+      <table id="matrix-table" style="width:100%;border-collapse:collapse;font-size:12px">
+        <thead>
+          <tr id="matrix-head"></tr>
+        </thead>
+        <tbody id="matrix-body"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════ -->
+<!-- TAB 3: 처리 시뮬레이터 -->
+<!-- ══════════════════════════════════════════════════════════════ -->
+<section class="tab-content" id="tab-sim">
+  <div class="sec-ttl">주문 처리 시뮬레이터</div>
+  <div class="sec-sub">API 호출 시나리오를 단계별로 진행하며 내부 처리 흐름을 확인합니다.</div>
+
+  <div class="sim-controls">
+    <span style="font-size:12px;color:var(--text3);font-weight:600;margin-right:4px">시나리오:</span>
+    <button class="scen-btn active" onclick="loadScenario(0,this)">✅ 정상 처리 (즉시)</button>
+    <button class="scen-btn" onclick="loadScenario(1,this)">🚫 주문 취소</button>
+    <button class="scen-btn" onclick="loadScenario(2,this)">🔄 실패 후 재처리</button>
+  </div>
+
+  <div class="sim-layout">
+    <!-- Steps -->
+    <div>
+      <div class="sim-steps-wrap" id="sim-steps"></div>
+      <div class="sim-nav">
+        <button class="nav-btn" id="btn-prev" onclick="simPrev()" disabled>◀ 이전</button>
+        <button class="nav-btn primary" id="btn-next" onclick="simNext()">다음 단계 ▶</button>
+        <div class="sim-progress">
+          <div class="sim-prog-track"><div class="sim-prog-fill" id="sim-prog-fill" style="width:0%"></div></div>
+          <span class="sim-prog-label" id="sim-prog-label">0 / 0</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Order Object Card -->
+    <div class="sim-order-card">
+      <div class="sim-order-id">주문 객체 상태</div>
+      <div class="sim-order-state" id="sim-state-label">—</div>
+      <div id="sim-state-badge" style="margin-bottom:12px"></div>
+      <hr class="divider" style="margin:12px 0">
+      <div class="sim-order-id">ProductOrderItem</div>
+      <div class="sim-order-items" id="sim-items"></div>
+      <hr class="divider" style="margin:12px 0">
+      <div class="sim-meta" id="sim-meta"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════ -->
+<!-- TAB 4: 처리 아키텍처 -->
+<!-- ══════════════════════════════════════════════════════════════ -->
+<section class="tab-content" id="tab-arch">
+  <div class="sec-ttl">처리 아키텍처</div>
+  <div class="sec-sub">Layered Architecture + Template Method + Strategy Pattern으로 구성된 처리 모듈 설계.</div>
+
+  <div class="grid-2">
+    <!-- Layers -->
+    <div>
+      <div class="card-ttl mb8">레이어 구조</div>
+      <div class="arch-layers">
+        <div class="arch-layer arch-layer-presentation">
+          <div class="arch-layer-label" style="color:var(--purple)">Presentation Layer</div>
+          <div class="arch-comps">
+            <span class="arch-comp">ProductOrderController</span>
+            <span class="arch-comp">ProductOrderCreateReq</span>
+            <span class="arch-comp">ProductOrderUpdateReq</span>
+            <span class="arch-comp">ProductOrderSearchReq</span>
+            <span class="arch-comp">ProductOrderRes</span>
+          </div>
+          <div style="font-size:11px;color:var(--text3)">REST API · Swagger · @ExceptionHandler · DTO 변환</div>
+        </div>
+        <div class="arch-arrow-down">↕</div>
+        <div class="arch-layer arch-layer-contract">
+          <div class="arch-layer-label" style="color:var(--primary)">Contract Layer <span style="font-weight:400;text-transform:none;letter-spacing:0">(타모듈 공개 계약)</span></div>
+          <div class="arch-comps">
+            <span class="arch-comp">ProductOrderCommandService</span>
+            <span class="arch-comp">ProductOrderQueryService</span>
+            <span class="arch-comp">CreateOrderCommand</span>
+            <span class="arch-comp">UpdateOrderCommand</span>
+            <span class="arch-comp">SearchOrderQuery</span>
+          </div>
+          <div style="font-size:11px;color:var(--text3)">인터페이스 + DTO만 포함 — 타 모듈은 이 계층만 의존</div>
+        </div>
+        <div class="arch-arrow-down">↕</div>
+        <div class="arch-layer arch-layer-application">
+          <div class="arch-layer-label" style="color:var(--warn)">Application Layer</div>
+          <div class="arch-comps">
+            <span class="arch-comp">ProductOrderCommandServiceImpl</span>
+            <span class="arch-comp">ProductOrderQueryServiceImpl</span>
+            <span class="arch-comp">ProductOrderOrchestrationService</span>
+          </div>
+          <div class="arch-comps" style="margin-top:6px">
+            <span class="arch-comp" style="border-color:#2A3A56">OrderSchedulingHandler ⟨TM⟩</span>
+            <span class="arch-comp" style="border-color:#2A3A56">AbstractOrderItemProcessor ⟨ST⟩</span>
+            <span class="arch-comp" style="border-color:#2A3A56">OrderValidatorChain</span>
+          </div>
+          <div style="font-size:11px;color:var(--text3);margin-top:4px">TM = Template Method, ST = Strategy</div>
+        </div>
+        <div class="arch-arrow-down">↕</div>
+        <div class="arch-layer arch-layer-domain">
+          <div class="arch-layer-label" style="color:var(--success)">Domain Layer</div>
+          <div class="arch-comps">
+            <span class="arch-comp">ProductOrder</span>
+            <span class="arch-comp">OrderSet</span>
+            <span class="arch-comp">ProductOrderItem</span>
+            <span class="arch-comp">ProductOrderStateMachine</span>
+            <span class="arch-comp">DraftState / AcknowledgedState / …</span>
+          </div>
+          <div style="font-size:11px;color:var(--text3)">순수 비즈니스 로직 · 외부 의존 없음 · State Pattern</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Processing Flow -->
+    <div>
+      <div class="card-ttl mb8">processOrder() 내부 처리 흐름</div>
+      <div class="flow-diagram">
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <div class="flow-row">
+            <div class="flow-box highlight" style="flex:1">POST /product-orders/{id}/process</div>
+          </div>
+          <div style="text-align:center;color:var(--text3);font-size:13px">↓</div>
+          <div class="flow-row">
+            <div class="flow-box" style="flex:1">ProductOrderCommandServiceImpl<br><span style="font-size:10px;font-weight:400;color:var(--text3)">ACKNOWLEDGED 상태 검증 → orchestrationService.process()</span></div>
+          </div>
+          <div style="text-align:center;color:var(--text3);font-size:13px">↓</div>
+          <div class="flow-row">
+            <div class="flow-box warn" style="flex:1">OrderSchedulingHandler<br><span style="font-size:10px;font-weight:400">SchedulingType으로 구현체 선택</span></div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:0 20px">
+            <div style="text-align:center;font-size:11px;color:var(--text3)">IMMEDIATE</div>
+            <div style="text-align:center;font-size:11px;color:var(--text3)">RESERVATION</div>
+            <div style="text-align:center;font-size:11px;color:var(--text3)">RESV_SALE</div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px">
+            <div class="flow-box" style="font-size:11px;padding:7px 8px;text-align:center">Immediate<br>Handler</div>
+            <div class="flow-box" style="font-size:11px;padding:7px 8px;text-align:center">Reservation<br>Handler</div>
+            <div class="flow-box" style="font-size:11px;padding:7px 8px;text-align:center">ResvSale<br>Handler</div>
+          </div>
+          <div style="text-align:center;color:var(--text3);font-size:11px;padding:2px 0">validateAtExecution() → canExecuteNow() → startProcess()</div>
+          <div style="text-align:center;color:var(--text3);font-size:13px">↓</div>
+          <div class="flow-row">
+            <div class="flow-box warn" style="flex:1">OrderItemDispatcher<br><span style="font-size:10px;font-weight:400">각 Item을 ProductType+ContractChangeCode로 라우팅</span></div>
+          </div>
+          <div style="text-align:center;color:var(--text3);font-size:13px">↓</div>
+          <div class="flow-row">
+            <div class="flow-box" style="flex:1;font-size:11px">AbstractOrderItemProcessor<br>preProcess() → doProcess() → postProcess()</div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:4px">
+            <div class="flow-box" style="font-size:10px;padding:6px;text-align:center">Mobile<br>NewSubscription</div>
+            <div class="flow-box" style="font-size:10px;padding:6px;text-align:center">Mobile<br>Termination</div>
+            <div class="flow-box" style="font-size:10px;padding:6px;text-align:center">Wire<br>NewSubscription</div>
+            <div class="flow-box" style="font-size:10px;padding:6px;text-align:center">Default<br>(fallback)</div>
+          </div>
+          <div style="text-align:center;color:var(--text3);font-size:13px">↓</div>
+          <div class="flow-row">
+            <div class="flow-box success" style="flex:1">registerItemResult() → evaluateAndUpdateState()<br><span style="font-size:10px;font-weight:400">전체 완료 → COMPLETED | 일부 실패 → PARTIAL | 전체 실패 → FAILED</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Validation Layers -->
+      <div class="card mt16">
+        <div class="card-ttl mb8">검증 3계층 (submitOrder 시점)</div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <div class="card-sm" style="border-left:3px solid var(--purple)">
+            <div style="font-size:12px;font-weight:700;color:var(--purple);margin-bottom:4px">L1 — 필드 형식 검증</div>
+            <div style="font-size:11px;color:var(--text2)">presentation/dto · Jakarta Validation (@NotBlank 등) · 400 응답</div>
+          </div>
+          <div class="card-sm" style="border-left:3px solid var(--primary)">
+            <div style="font-size:12px;font-weight:700;color:var(--primary);margin-bottom:4px">L2 — 도메인 불변 규칙</div>
+            <div style="font-size:11px;color:var(--text2)">domain/ Entity 메서드 · validateForSubmit() · 외부 의존 없음 · 400/409</div>
+          </div>
+          <div class="card-sm" style="border-left:3px solid var(--warn)">
+            <div style="font-size:12px;font-weight:700;color:var(--warn);margin-bottom:4px">L3 — 비즈니스 정책 검증</div>
+            <div style="font-size:11px;color:var(--text2)">application/validation/ · OrderValidator · DB 조회·타모듈 호출 가능 · 422</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════ -->
+<!-- TAB 5: 처리 우선순위 -->
+<!-- ══════════════════════════════════════════════════════════════ -->
+<section class="tab-content" id="tab-priority">
+  <div class="sec-ttl">아이템 처리 우선순위 규칙</div>
+  <div class="sec-sub">동일 OrderSet 내 복수 ProductOrderItem의 처리 순서는 <code style="font-size:12px;background:var(--surface2);padding:2px 6px;border-radius:4px">contractChangeCode</code> 기반 그룹 우선순위로 결정됩니다. <br>해지 → 변경 → 가입 원칙을 코드 레벨로 구체화합니다.</div>
+
+  <div class="pri-group pri-1">
+    <div class="pri-rank">우선순위 1 — 최우선 처리</div>
+    <div class="pri-ttl">🔴 해지 · 취소</div>
+    <div class="code-chips">
+      <span class="code-chip" style="border-color:var(--err);color:var(--err)">IMMEDIATE_TERMINATION</span>
+      <span class="code-chip" style="border-color:var(--err);color:var(--err)">SCHEDULED_TERMINATION</span>
+      <span class="code-chip" style="border-color:var(--err);color:var(--err)">PAYMENT_CANCEL</span>
+    </div>
+  </div>
+
+  <div class="pri-group pri-2">
+    <div class="pri-rank">우선순위 2</div>
+    <div class="pri-ttl">🟡 변경</div>
+    <div class="code-chips">
+      <span class="code-chip" style="border-color:var(--warn);color:var(--warn)">RATE_PLAN_CHANGE</span>
+      <span class="code-chip" style="border-color:var(--warn);color:var(--warn)">ADDON_CHANGE</span>
+    </div>
+  </div>
+
+  <div class="pri-group pri-3">
+    <div class="pri-rank">우선순위 3</div>
+    <div class="pri-ttl">🟢 가입 · 구매</div>
+    <div class="code-chips">
+      <span class="code-chip" style="border-color:var(--success);color:var(--success)">NEW_SUBSCRIPTION</span>
+      <span class="code-chip" style="border-color:var(--success);color:var(--success)">MNP</span>
+      <span class="code-chip" style="border-color:var(--success);color:var(--success)">DEVICE_PURCHASE</span>
+      <span class="code-chip" style="border-color:var(--success);color:var(--success)">OPTION_SUBSCRIPTION</span>
+      <span class="code-chip" style="border-color:var(--success);color:var(--success)">PASS_PURCHASE</span>
+    </div>
+  </div>
+
+  <div class="pri-group pri-4">
+    <div class="pri-rank">우선순위 4</div>
+    <div class="pri-ttl">⚪ 정지 · 해제</div>
+    <div class="code-chips">
+      <span class="code-chip">REGULAR_SUSPENSION</span>
+      <span class="code-chip">LONG_TERM_SUSPENSION</span>
+      <span class="code-chip">RESUME</span>
+    </div>
+  </div>
+
+  <hr class="divider">
+  <div class="card-ttl">동일 그룹 내 세부 처리 순서 (OrderItemPriorityService)</div>
+  <div class="sub-rules mt8">
+    <div class="sub-rule-row">
+      <div class="sub-rule-rank" style="border-color:var(--err);color:var(--err)">0</div>
+      <div class="sub-rule-body">
+        <div class="sub-rule-name">contractChangeCode 그룹 우선순위</div>
+        <div class="sub-rule-desc">§ 우선순위 그룹 번호 오름차순으로 처리 — 그룹 간 순서는 반드시 보장됨</div>
+      </div>
+    </div>
+    <div class="sub-rule-row">
+      <div class="sub-rule-rank" style="border-color:var(--warn);color:var(--warn)">1</div>
+      <div class="sub-rule-body">
+        <div class="sub-rule-name">혜택 부여 상품 우선</div>
+        <div class="sub-rule-desc">동일 그룹 내에서 다른 상품에 혜택을 제공하는 상품을 먼저 처리</div>
+      </div>
+    </div>
+    <div class="sub-rule-row">
+      <div class="sub-rule-rank" style="border-color:var(--primary);color:var(--primary)">2</div>
+      <div class="sub-rule-body">
+        <div class="sub-rule-name">선납 우선</div>
+        <div class="sub-rule-desc">상호 크로스 혜택 제공 시 선납 상품 우선 처리</div>
+      </div>
+    </div>
+    <div class="sub-rule-row">
+      <div class="sub-rule-rank">3</div>
+      <div class="sub-rule-body">
+        <div class="sub-rule-name">FIFO</div>
+        <div class="sub-rule-desc">동일 조건 시 주문에 추가된 순서 (First In, First Out)</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+// ══════════════════════════════════════════════
+// TAB SWITCHING
+// ══════════════════════════════════════════════
+function showTab(id) {
+  document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+  document.getElementById('tab-' + id).classList.add('active');
+  event.currentTarget.classList.add('active');
+  if (id === 'state') initStateMachine();
+}
+
+// ══════════════════════════════════════════════
+// STATE MACHINE
+// ══════════════════════════════════════════════
+const STATES = {
+  DRAFT:        { label:'DRAFT',        color:'#7A8FA6', bg:'#131E2B', cx:80,  cy:100 },
+  ACKNOWLEDGED: { label:'ACKNOWLEDGED', color:'#3D8EF5', bg:'#0F2040', cx:300, cy:100 },
+  IN_PROGRESS:  { label:'IN_PROGRESS',  color:'#F5A623', bg:'#2B1E06', cx:530, cy:100 },
+  COMPLETED:    { label:'COMPLETED',    color:'#16C77E', bg:'#062619', cx:760, cy:38  },
+  PARTIAL:      { label:'PARTIAL',      color:'#F97316', bg:'#2B1206', cx:760, cy:135 },
+  FAILED:       { label:'FAILED',       color:'#F5534A', bg:'#2B0806', cx:760, cy:232 },
+  CANCELLED:    { label:'CANCELLED',    color:'#7A8FA6', bg:'#131E2B', cx:185, cy:340 },
+  REJECTED:     { label:'REJECTED',     color:'#DC3545', bg:'#2B0609', cx:415, cy:340 },
+};
+
+const TRANSITIONS = [
+  { from:'DRAFT',        to:'ACKNOWLEDGED', label:'submit()', color:'#3D8EF5', api:'POST /submit' },
+  { from:'DRAFT',        to:'CANCELLED',    label:'cancel()', color:'#7A8FA6', api:'POST /cancel' },
+  { from:'ACKNOWLEDGED', to:'IN_PROGRESS',  label:'startProcess()', color:'#F5A623', api:'POST /process' },
+  { from:'ACKNOWLEDGED', to:'CANCELLED',    label:'cancel()', color:'#7A8FA6', api:'POST /cancel' },
+  { from:'ACKNOWLEDGED', to:'REJECTED',     label:'reject()', color:'#DC3545', api:'내부' },
+  { from:'IN_PROGRESS',  to:'COMPLETED',    label:'complete()', color:'#16C77E', api:'내부' },
+  { from:'IN_PROGRESS',  to:'PARTIAL',      label:'partialFail()', color:'#F97316', api:'내부' },
+  { from:'IN_PROGRESS',  to:'FAILED',       label:'fail()', color:'#F5534A', api:'내부' },
+  { from:'FAILED',       to:'IN_PROGRESS',  label:'retry()', color:'#F5A623', curved:true, api:'POST /retry' },
+  { from:'PARTIAL',      to:'IN_PROGRESS',  label:'retry()', color:'#F5A623', curved:true, api:'POST /retry' },
+];
+
+const STATE_INFO = {
+  DRAFT: {
+    desc:'주문이 작성 중인 초기 상태. 필드 수정·아이템 추가가 가능하며 delete()로 물리 삭제 가능.',
+    allowed: [
+      { ev:'submit()', next:'ACKNOWLEDGED', api:'POST /product-orders/{id}/submit', note:'필수값 검증 통과 후 접수' },
+      { ev:'cancel()', next:'CANCELLED', api:'POST /product-orders/{id}/cancel', note:'예약의 경우 시작일 이전까지만' },
+      { ev:'delete()', next:'● 물리 삭제', api:'DELETE /product-orders/{id}', note:'DRAFT 상태에서만 가능' },
+    ]
+  },
+  ACKNOWLEDGED: {
+    desc:'submitOrder() 완료 후 처리 대기 구간. 자동으로 처리 시작되지 않으며, processOrder() 명시적 호출이 필요합니다.',
+    allowed: [
+      { ev:'startProcess()', next:'IN_PROGRESS', api:'POST /product-orders/{id}/process', note:'명시적 처리 시작 요청' },
+      { ev:'cancel()', next:'CANCELLED', api:'POST /product-orders/{id}/cancel', note:'IN_PROGRESS 전까지만 가능' },
+      { ev:'reject()', next:'REJECTED', api:'내부 (validation 실패)', note:'L3 검증 실패 시' },
+    ]
+  },
+  IN_PROGRESS: {
+    desc:'OrderSchedulingHandler → OrderItemProcessor를 통해 각 아이템이 처리 중인 상태. evaluateAndUpdateState()가 결과를 집계합니다.',
+    allowed: [
+      { ev:'complete()', next:'COMPLETED', api:'내부 (evaluateAndUpdateState)', note:'전체 item COMPLETED' },
+      { ev:'partialFail()', next:'PARTIAL', api:'내부 (evaluateAndUpdateState)', note:'일부 item 실패' },
+      { ev:'fail()', next:'FAILED', api:'내부 (evaluateAndUpdateState)', note:'전체 item FAILED' },
+    ]
+  },
+  COMPLETED: { desc:'모든 아이템 처리 완료. 터미널 상태 — 더 이상 상태 전이 불가.', allowed:[] },
+  PARTIAL: {
+    desc:'일부 아이템은 완료, 일부는 실패한 상태. retryFailedItems()로 실패 아이템만 재처리 가능.',
+    allowed: [
+      { ev:'retryFailedItems()', next:'IN_PROGRESS', api:'POST /product-orders/{id}/retry', note:'FAILED item을 ACKNOWLEDGED로 초기화 후 재처리' },
+    ]
+  },
+  FAILED: {
+    desc:'전체 아이템 처리 실패 상태. retryFailedItems()로 재처리 가능.',
+    allowed: [
+      { ev:'retryFailedItems()', next:'IN_PROGRESS', api:'POST /product-orders/{id}/retry', note:'실패 item을 ACKNOWLEDGED로 초기화 후 재처리' },
+    ]
+  },
+  CANCELLED: { desc:'주문 취소 완료. 터미널 상태 — 더 이상 상태 전이 불가.', allowed:[] },
+  REJECTED:  { desc:'검증 실패로 주문 거부됨. 터미널 상태 — 더 이상 상태 전이 불가.', allowed:[] },
+};
+
+let smInited = false;
+function initStateMachine() {
+  if (smInited) return;
+  smInited = true;
+  drawSM();
+  buildMatrix();
+}
+
+function drawSM() {
+  const R = 42;
+  const svg = document.getElementById('state-svg');
+  const arrows = document.getElementById('arrows');
+  const nodes  = document.getElementById('nodes');
+
+  // Helper: get edge point toward target
+  function edgePt(s, t) {
+    const dx = t.cx - s.cx, dy = t.cy - s.cy;
+    const d = Math.sqrt(dx*dx + dy*dy);
+    return { x: s.cx + (dx/d)*R, y: s.cy + (dy/d)*R };
+  }
+  function edgePtTo(s, t) {
+    const dx = t.cx - s.cx, dy = t.cy - s.cy;
+    const d = Math.sqrt(dx*dx + dy*dy);
+    return { x: t.cx - (dx/d)*(R+2), y: t.cy - (dy/d)*(R+2) };
+  }
+
+  // Draw transitions
+  TRANSITIONS.forEach(tr => {
+    const s = STATES[tr.from], t = STATES[tr.to];
+    const p1 = edgePt(s, t), p2 = edgePtTo(s, t);
+    let d, mid;
+
+    if (tr.curved) {
+      // retry arrows — curve below
+      const cy = Math.max(s.cy, t.cy) + 110;
+      d = `M${p1.x},${p1.y} C${s.cx},${cy} ${t.cx},${cy} ${p2.x},${p2.y}`;
+      mid = { x: (s.cx + t.cx)/2, y: cy - 8 };
+    } else {
+      d = `M${p1.x},${p1.y} L${p2.x},${p2.y}`;
+      mid = { x: (p1.x + p2.x)/2, y: (p1.y + p2.y)/2 };
+    }
+
+    const markerId = tr.color === '#3D8EF5' ? 'arr-p' : tr.color === '#F5534A' ? 'arr-e' : tr.color === '#F5A623' ? 'arr-w' : 'arr';
+
+    const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+    path.setAttribute('d', d);
+    path.setAttribute('fill','none');
+    path.setAttribute('stroke', tr.color);
+    path.setAttribute('stroke-width','1.5');
+    path.setAttribute('marker-end', `url(#${markerId})`);
+    path.setAttribute('opacity','0.7');
+    arrows.appendChild(path);
+
+    // label
+    const fo = document.createElementNS('http://www.w3.org/2000/svg','text');
+    fo.setAttribute('x', mid.x);
+    fo.setAttribute('y', mid.y - 4);
+    fo.setAttribute('text-anchor','middle');
+    fo.setAttribute('font-size','9.5');
+    fo.setAttribute('fill', tr.color);
+    fo.setAttribute('opacity','0.85');
+    fo.setAttribute('font-family',"'Segoe UI',sans-serif");
+    fo.textContent = tr.label;
+    arrows.appendChild(fo);
+  });
+
+  // Draw state nodes
+  Object.entries(STATES).forEach(([id, st]) => {
+    const g = document.createElementNS('http://www.w3.org/2000/svg','g');
+    g.setAttribute('class','sm-node');
+    g.style.cursor = 'pointer';
+    g.setAttribute('data-id', id);
+    g.addEventListener('click', () => showStateInfo(id));
+
+    const circle = document.createElementNS('http://www.w3.org/2000/svg','circle');
+    circle.setAttribute('cx', st.cx);
+    circle.setAttribute('cy', st.cy);
+    circle.setAttribute('r', R);
+    circle.setAttribute('fill', st.bg);
+    circle.setAttribute('stroke', st.color);
+    circle.setAttribute('stroke-width','2');
+    circle.style.transition = 'all 0.2s';
+    g.appendChild(circle);
+
+    // Label
+    const lines = id === 'IN_PROGRESS' ? ['IN_','PROGRESS'] :
+                  id === 'ACKNOWLEDGED' ? ['ACKD.'] :
+                  [id];
+
+    if (lines.length === 1) {
+      const txt = document.createElementNS('http://www.w3.org/2000/svg','text');
+      txt.setAttribute('x', st.cx); txt.setAttribute('y', st.cy + 4);
+      txt.setAttribute('text-anchor','middle');
+      txt.setAttribute('font-size', id === 'ACKNOWLEDGED' ? '9' : '10');
+      txt.setAttribute('fill', st.color);
+      txt.setAttribute('font-weight','700');
+      txt.setAttribute('font-family',"'Segoe UI',sans-serif");
+      txt.textContent = lines[0];
+      g.appendChild(txt);
+    } else {
+      lines.forEach((line, i) => {
+        const txt = document.createElementNS('http://www.w3.org/2000/svg','text');
+        txt.setAttribute('x', st.cx); txt.setAttribute('y', st.cy - 4 + i*13);
+        txt.setAttribute('text-anchor','middle');
+        txt.setAttribute('font-size','9');
+        txt.setAttribute('fill', st.color);
+        txt.setAttribute('font-weight','700');
+        txt.setAttribute('font-family',"'Segoe UI',sans-serif");
+        txt.textContent = line;
+        g.appendChild(txt);
+      });
+    }
+
+    nodes.appendChild(g);
+  });
+
+  // delete arrow (small, below DRAFT)
+  const dg = document.createElementNS('http://www.w3.org/2000/svg','g');
+  const dl = document.createElementNS('http://www.w3.org/2000/svg','line');
+  dl.setAttribute('x1','80'); dl.setAttribute('y1','142'); dl.setAttribute('x2','80'); dl.setAttribute('y2','170');
+  dl.setAttribute('stroke','#7A8FA6'); dl.setAttribute('stroke-width','1.5'); dl.setAttribute('marker-end','url(#arr)');
+  const dc = document.createElementNS('http://www.w3.org/2000/svg','circle');
+  dc.setAttribute('cx','80'); dc.setAttribute('cy','180'); dc.setAttribute('r','8');
+  dc.setAttribute('fill','#131E2B'); dc.setAttribute('stroke','#7A8FA6'); dc.setAttribute('stroke-width','1.5');
+  const dt = document.createElementNS('http://www.w3.org/2000/svg','text');
+  dt.setAttribute('x','100'); dt.setAttribute('y','176'); dt.setAttribute('font-size','9');
+  dt.setAttribute('fill','#7A8FA6'); dt.setAttribute('font-family',"'Segoe UI',sans-serif"); dt.textContent = 'delete()';
+  const dtt = document.createElementNS('http://www.w3.org/2000/svg','text');
+  dtt.setAttribute('x','80'); dtt.setAttribute('y','183'); dtt.setAttribute('text-anchor','middle');
+  dtt.setAttribute('font-size','10'); dtt.setAttribute('fill','#7A8FA6'); dtt.textContent = '●';
+  dg.appendChild(dl); dg.appendChild(dc); dg.appendChild(dt); dg.appendChild(dtt);
+  arrows.appendChild(dg);
+}
+
+function showStateInfo(id) {
+  const info = STATE_INFO[id];
+  const st = STATES[id];
+  const panel = document.getElementById('state-info');
+
+  // Highlight selected node
+  document.querySelectorAll('.sm-node circle').forEach(c => {
+    c.setAttribute('stroke-width', '2');
+    c.removeAttribute('filter');
+  });
+  const sel = document.querySelector(`.sm-node[data-id="${id}"] circle`);
+  if (sel) { sel.setAttribute('stroke-width','3'); sel.setAttribute('filter','url(#glow)'); }
+
+  const terminal = info.allowed.length === 0;
+  panel.innerHTML = `
+    <div class="si-state-name" style="color:${st.color}">${id}</div>
+    <div style="margin-bottom:10px"><span class="sb sb-${id}">${id}</span>${terminal ? ' <span style="font-size:11px;color:var(--text3);margin-left:6px">터미널 상태</span>' : ''}</div>
+    <div class="si-desc">${info.desc}</div>
+    ${info.allowed.length > 0 ? `<div class="si-allowed">허용 이벤트</div>` : ''}
+    ${info.allowed.map(ev => `
+      <div class="si-event">
+        <span style="color:var(--primary);font-size:14px">→</span>
+        <div style="flex:1">
+          <div style="font-weight:700;font-size:12px">${ev.ev} <span style="font-weight:400;color:var(--text3)">→ ${ev.next}</span></div>
+          <div style="font-size:11px;color:var(--text3);font-family:monospace">${ev.api}</div>
+          <div style="font-size:11px;color:var(--text2)">${ev.note}</div>
+        </div>
+      </div>`).join('')}
+  `;
+}
+
+function buildMatrix() {
+  const events = ['submit()','startProcess()','cancel()','reject()','complete()','fail()','partialFail()','retryFailedItems()','delete()'];
+  const stateKeys = ['DRAFT','ACKNOWLEDGED','IN_PROGRESS','COMPLETED','FAILED','PARTIAL','CANCELLED','REJECTED'];
+  const matrix = {
+    DRAFT:        { 'submit()':'ACKNOWLEDGED', 'cancel()':'CANCELLED', 'delete()':'● 삭제' },
+    ACKNOWLEDGED: { 'startProcess()':'IN_PROGRESS', 'cancel()':'CANCELLED', 'reject()':'REJECTED' },
+    IN_PROGRESS:  { 'complete()':'COMPLETED', 'fail()':'FAILED', 'partialFail()':'PARTIAL' },
+    COMPLETED:    {},
+    FAILED:       { 'retryFailedItems()':'IN_PROGRESS' },
+    PARTIAL:      { 'retryFailedItems()':'IN_PROGRESS' },
+    CANCELLED:    {},
+    REJECTED:     {},
+  };
+
+  const head = document.getElementById('matrix-head');
+  head.innerHTML = `<th style="padding:8px;text-align:left;font-size:10px;color:var(--text3);border-bottom:1px solid var(--border);white-space:nowrap">현재 상태 \\ 이벤트</th>` +
+    events.map(e => `<th style="padding:8px;text-align:center;font-size:10px;color:var(--text2);border-bottom:1px solid var(--border);white-space:nowrap;font-weight:600">${e}</th>`).join('');
+
+  const body = document.getElementById('matrix-body');
+  stateKeys.forEach(sk => {
+    const st = STATES[sk];
+    const cells = events.map(ev => {
+      const v = matrix[sk][ev];
+      if (!v) return `<td style="padding:7px 8px;text-align:center;font-size:11px;color:var(--text3);border-bottom:1px solid var(--border)">—</td>`;
+      const ns = STATES[v];
+      const col = ns ? ns.color : '#7A8FA6';
+      return `<td style="padding:7px 8px;text-align:center;font-size:10px;border-bottom:1px solid var(--border)"><span style="color:${col};font-weight:700;white-space:nowrap">${v}</span></td>`;
+    }).join('');
+    body.innerHTML += `<tr>
+      <td style="padding:7px 10px;border-bottom:1px solid var(--border);white-space:nowrap">
+        <span class="sb sb-${sk}">${sk}</span>
+      </td>${cells}</tr>`;
+  });
+}
+
+// ══════════════════════════════════════════════
+// SIMULATOR
+// ══════════════════════════════════════════════
+const SCENARIOS = [
+  // Scenario 0: 정상 처리
+  {
+    title: '정상 처리 (즉시)',
+    initItems: [{ id:'ITEM-001', label:'모바일 신규가입 (MOBILE)', cc:'NEW_SUBSCRIPTION', state:'DRAFT' }],
+    steps: [
+      { title:'주문 생성', api:'POST /product-orders', detail:'tenantId, customerId, orderType=NEW_SUBSCRIPTION, schedulingType=IMMEDIATE 와 OrderSet·Item 정보를 포함하여 주문 생성 요청.', state:'DRAFT', itemStates:['DRAFT'], meta:'id: ORD-20260514-001\norderType: NEW_SUBSCRIPTION\nschedulingType: IMMEDIATE' },
+      { title:'주문 수정 (아이템 추가)', api:'PATCH /product-orders/{id}', detail:'ProductOrderItem에 productType=MOBILE, contractChangeCode=NEW_SUBSCRIPTION 설정. saveTemp()는 DRAFT 상태 assert 후 필드 업데이트.', state:'DRAFT', itemStates:['DRAFT'], meta:'OrderSet: SET-001\nItem: MOBILE / NEW_SUBSCRIPTION' },
+      { title:'주문 접수 (submit)', api:'POST /product-orders/{id}/submit', detail:'L3 검증 체인 실행: DuplicateOrderValidator(1) → CustomerQualificationValidator(2) → ProductPolicyValidator(3). 검증 통과 → stateMachine.submit() → DRAFT → ACKNOWLEDGED', state:'ACKNOWLEDGED', itemStates:['ACKNOWLEDGED'], meta:'검증 결과: 통과 ✓\n전이: DRAFT → ACKNOWLEDGED' },
+      { title:'처리 시작 (process)', api:'POST /product-orders/{id}/process', detail:'ACKNOWLEDGED 상태 확인 → orchestrationService.process() 호출. ImmediateOrderHandler 선택 (schedulingType=IMMEDIATE). canExecuteNow()=true → order.startProcess() → IN_PROGRESS', state:'IN_PROGRESS', itemStates:['IN_PROGRESS'], meta:'Handler: ImmediateOrderHandler\ncanExecuteNow: true\n전이: ACKNOWLEDGED → IN_PROGRESS' },
+      { title:'아이템 처리', api:'(내부) OrderItemDispatcher', detail:'MOBILE + NEW_SUBSCRIPTION → MobileNewSubscriptionProcessor 선택. preProcess() 번호자원 예약 → doProcess() 계약 생성 → postProcess() 결과 등록.', state:'IN_PROGRESS', itemStates:['IN_PROGRESS'], meta:'Processor: MobileNewSubscriptionProcessor\n단계: preProcess → doProcess → postProcess' },
+      { title:'처리 완료', api:'(내부) evaluateAndUpdateState()', detail:'registerItemResult(COMPLETED) → evaluateAndUpdateState() 호출. 전체 Item COMPLETED → order.complete() 호출 → COMPLETED 상태 전이.', state:'COMPLETED', itemStates:['COMPLETED'], meta:'전이: IN_PROGRESS → COMPLETED\n전체 Item 처리 완료 ✓' },
+    ]
+  },
+  // Scenario 1: 취소
+  {
+    title: '주문 취소',
+    initItems: [{ id:'ITEM-001', label:'와이어 신규가입 (WIRE)', cc:'NEW_SUBSCRIPTION', state:'DRAFT' }],
+    steps: [
+      { title:'주문 생성', api:'POST /product-orders', detail:'WIRE 상품 신규가입 주문 생성.', state:'DRAFT', itemStates:['DRAFT'], meta:'id: ORD-20260514-002\norderType: NEW_SUBSCRIPTION\nschedulingType: RESERVATION' },
+      { title:'주문 접수 (submit)', api:'POST /product-orders/{id}/submit', detail:'검증 통과 → stateMachine.submit() → ACKNOWLEDGED. 처리 시작은 명시적 processOrder() 호출 필요.', state:'ACKNOWLEDGED', itemStates:['ACKNOWLEDGED'], meta:'전이: DRAFT → ACKNOWLEDGED\n처리 대기 중' },
+      { title:'주문 취소 요청', api:'POST /product-orders/{id}/cancel', detail:'ACKNOWLEDGED 상태에서 cancel() 호출 가능 (IN_PROGRESS 이전까지). AcknowledgedState.cancel() → CANCELLED 전이.', state:'CANCELLED', itemStates:['CANCELLED'], meta:'전이: ACKNOWLEDGED → CANCELLED\n취소 완료 (터미널 상태)' },
+    ]
+  },
+  // Scenario 2: 실패 후 재처리
+  {
+    title: '실패 후 재처리',
+    initItems: [
+      { id:'ITEM-001', label:'모바일 번호이동 (MOBILE)', cc:'MNP', state:'DRAFT' },
+      { id:'ITEM-002', label:'모바일 기기구매 (DEVICE)', cc:'DEVICE_PURCHASE', state:'DRAFT' },
+    ],
+    steps: [
+      { title:'주문 생성', api:'POST /product-orders', detail:'MNP + DEVICE_PURCHASE 복합 주문. contractChangeCode 처리 우선순위: MNP(그룹3) → DEVICE_PURCHASE(그룹3 FIFO).', state:'DRAFT', itemStates:['DRAFT','DRAFT'], meta:'Items: 2개 (MNP + DEVICE_PURCHASE)\nschedulingType: IMMEDIATE' },
+      { title:'주문 접수 → 처리 시작', api:'POST /submit → POST /process', detail:'submit(): 검증 통과 → ACKNOWLEDGED. process(): ImmediateOrderHandler → canExecuteNow()=true → startProcess() → IN_PROGRESS.', state:'IN_PROGRESS', itemStates:['IN_PROGRESS','IN_PROGRESS'], meta:'전이: DRAFT → ACKNOWLEDGED → IN_PROGRESS' },
+      { title:'ITEM-001 처리 실패', api:'(내부) registerItemResult(FAILED)', detail:'MobileNewSubscriptionProcessor.doProcess() — 외부 번호이동 API 응답 실패. registerItemResult(ITEM-001, FAILED). evaluateAndUpdateState() → 일부 실패 → partialFail() → PARTIAL', state:'PARTIAL', itemStates:['FAILED','COMPLETED'], meta:'ITEM-001: FAILED (외부 API 오류)\nITEM-002: COMPLETED\n전이: IN_PROGRESS → PARTIAL' },
+      { title:'실패 아이템 재처리', api:'POST /product-orders/{id}/retry', detail:'retryFailedItems() → FAILED 상태 item에만 retry() 전파 → ITEM-001 ACKNOWLEDGED로 초기화. orchestrationService.process() 재호출.', state:'IN_PROGRESS', itemStates:['IN_PROGRESS','COMPLETED'], meta:'ITEM-001: ACKNOWLEDGED → IN_PROGRESS\nITEM-002: COMPLETED (변경 없음)' },
+      { title:'재처리 완료', api:'(내부) evaluateAndUpdateState()', detail:'ITEM-001 재처리 성공 → registerItemResult(COMPLETED). evaluateAndUpdateState() → 전체 COMPLETED → order.complete() → COMPLETED.', state:'COMPLETED', itemStates:['COMPLETED','COMPLETED'], meta:'전이: IN_PROGRESS → COMPLETED\n전체 Item 완료 ✓' },
+    ]
+  },
+];
+
+let currentScenario = 0;
+let currentStep = -1;
+
+function loadScenario(idx, btn) {
+  currentScenario = idx;
+  currentStep = -1;
+  document.querySelectorAll('.scen-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderSimSteps();
+  renderOrderCard();
+  updateSimNav();
+}
+
+function renderSimSteps() {
+  const sc = SCENARIOS[currentScenario];
+  const wrap = document.getElementById('sim-steps');
+  wrap.innerHTML = sc.steps.map((step, i) => {
+    const cls = i < currentStep ? 'done' : i === currentStep ? 'active' : 'pending';
+    return `<div class="sim-step ${cls}" id="simstep-${i}">
+      <div class="sim-step-num">${i < currentStep ? '✓' : i+1}</div>
+      <div class="sim-step-body">
+        <div class="sim-step-title">${step.title}</div>
+        <div class="sim-step-api">${step.api}</div>
+        <div class="sim-step-detail">${step.detail}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderOrderCard() {
+  const sc = SCENARIOS[currentScenario];
+  const stateLabel = document.getElementById('sim-state-label');
+  const stateBadge = document.getElementById('sim-state-badge');
+  const itemsDiv = document.getElementById('sim-items');
+  const metaDiv = document.getElementById('sim-meta');
+
+  if (currentStep < 0) {
+    stateLabel.textContent = '—';
+    stateLabel.style.color = 'var(--text3)';
+    stateBadge.innerHTML = '';
+    itemsDiv.innerHTML = '';
+    metaDiv.innerHTML = '';
+    return;
+  }
+
+  const step = sc.steps[currentStep];
+  const stColors = { DRAFT:'var(--c-draft)', ACKNOWLEDGED:'var(--c-ack)', IN_PROGRESS:'var(--c-prog)', COMPLETED:'var(--c-comp)', FAILED:'var(--c-fail)', PARTIAL:'var(--c-part)', CANCELLED:'var(--c-cancel)', REJECTED:'var(--c-rej)' };
+  const dotColors = { DRAFT:'#7A8FA6', ACKNOWLEDGED:'#3D8EF5', IN_PROGRESS:'#F5A623', COMPLETED:'#16C77E', FAILED:'#F5534A', PARTIAL:'#F97316', CANCELLED:'#7A8FA6', REJECTED:'#DC3545' };
+
+  stateLabel.textContent = step.state;
+  stateLabel.style.color = stColors[step.state] || 'var(--text)';
+  stateBadge.innerHTML = `<span class="sb sb-${step.state}">${step.state}</span>`;
+
+  itemsDiv.innerHTML = sc.initItems.map((item, i) => {
+    const is = step.itemStates[i] || 'DRAFT';
+    return `<div class="sim-item-row">
+      <div class="sim-item-state-dot" style="background:${dotColors[is] || '#7A8FA6'}"></div>
+      <div style="flex:1">
+        <div style="font-weight:600;font-size:12px">${item.label}</div>
+        <div style="font-size:10px;color:var(--text3);font-family:monospace">${item.cc}</div>
+      </div>
+      <span class="sb sb-${is}" style="font-size:10px">${is}</span>
+    </div>`;
+  }).join('');
+
+  metaDiv.innerHTML = step.meta.split('\n').map(l => {
+    const [k,...v] = l.split(':');
+    return v.length ? `<span style="color:var(--text3)">${k}:</span> ${v.join(':')}` : l;
+  }).join('<br>');
+}
+
+function simNext() {
+  const sc = SCENARIOS[currentScenario];
+  if (currentStep < sc.steps.length - 1) {
+    currentStep++;
+    renderSimSteps();
+    renderOrderCard();
+    updateSimNav();
+    // Scroll active step into view
+    const el = document.getElementById(`simstep-${currentStep}`);
+    if (el) el.scrollIntoView({ behavior:'smooth', block:'nearest' });
+  }
+}
+
+function simPrev() {
+  if (currentStep > 0) {
+    currentStep--;
+    renderSimSteps();
+    renderOrderCard();
+    updateSimNav();
+  }
+}
+
+function updateSimNav() {
+  const sc = SCENARIOS[currentScenario];
+  const total = sc.steps.length;
+  document.getElementById('btn-prev').disabled = currentStep <= 0;
+  document.getElementById('btn-next').disabled = currentStep >= total - 1;
+  document.getElementById('btn-next').textContent = currentStep < 0 ? '▶ 시뮬레이션 시작' : currentStep === total - 1 ? '완료 ✓' : '다음 단계 ▶';
+  if (currentStep < 0) {
+    document.getElementById('sim-prog-fill').style.width = '0%';
+    document.getElementById('sim-prog-label').textContent = `0 / ${total}`;
+  } else {
+    document.getElementById('sim-prog-fill').style.width = `${((currentStep+1)/total)*100}%`;
+    document.getElementById('sim-prog-label').textContent = `${currentStep+1} / ${total}`;
+  }
+}
+
+// Initialize
+loadScenario(0, document.querySelectorAll('.scen-btn')[0]);
+</script>
+</body>
+</html>

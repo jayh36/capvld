@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(./gradlew test *)",
+      "Bash(./gradlew compileJava)",
+      "PowerShell(Invoke-RestMethod -Uri \"http://localhost:8080/v3/api-docs\" -Method Get 2>&1)",
+      "Bash(netstat -ano)",
+      "Bash(ps -p 63324 -o pid,comm,args)",
+      "Bash(tasklist /FI \"PID eq 63324\")",
+      "PowerShell(Get-NetTCPConnection -LocalPort 8080 -State Listen | Select-Object OwningProcess; Get-Process -Id \\(Get-NetTCPConnection -LocalPort 8080 -State Listen\\).OwningProcess | Select-Object Id, ProcessName, Path)",
+      "Bash(cat /proc/63324/cmdline 2>/dev/null | tr '\\\\0' ' ' || echo \"proc not found\")",
+      "Read(//proc/63324/**)",
+      "Bash(wmic process *)",
+      "PowerShell(Stop-Process -Id 63324 -Force)",
+      "PowerShell(Get-NetTCPConnection -LocalPort 8080 -ErrorAction SilentlyContinue)",
+      "Bash(java -version)"
+    ]
+  }
+}

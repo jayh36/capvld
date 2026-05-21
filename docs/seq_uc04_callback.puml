@@ -1,0 +1,176 @@
+@startuml seq_uc04_callback
+skinparam dpi 300
+title UC-04: 비동기 콜백 수신\nH009(체크결과) · H004·H005(처리결과)
+
+skinparam sequence {
+    ArrowColor      #333333
+    LifeLineBorderColor   #888888
+    LifeLineBackgroundColor #F5F5F5
+    ParticipantBorderColor  #555555
+    ParticipantBackgroundColor #DDEEFF
+    ParticipantFontSize 11
+    BoxBorderColor  #AAAAAA
+    GroupBorderColor #888888
+    GroupHeaderFontSize 12
+    NoteBackgroundColor #FFFDE7
+    NoteBorderColor #AAAAAA
+}
+skinparam shadowing false
+
+' ── 참여자 ─────────────────────────────────────────────────────────────────
+box "External (SBA 모듈)" #E8F4E8
+    participant "ExternalModule\n(체크·처리 SBA 모듈)" as Caller
+end box
+
+box "Contract" #F0FFF0
+    participant "ProductOrderCommandService\n<<interface>>" as CommandSvc
+end box
+
+box "Application" #FFF8F0
+    participant "ProductOrderCommandServiceImpl" as ServiceImpl
+end box
+
+box "Domain" #F8F0FF
+    participant "ProductOrder\n(Aggregate Root)" as Domain
+    participant "ProductOrderItem\n(Entity)" as Item
+end box
+
+box "Infrastructure" #FFFFF0
+    participant "OrderStore\n(Map / Repository)" as Store
+end box
+
+' ══════════════════════════════════════════════════════════════════════════
+group H009-0001 체크결과 수신 — reportCheckResult  [item: ACKNOWLEDGED]
+' ══════════════════════════════════════════════════════════════════════════
+
+Caller -> CommandSvc : reportCheckResult(orderId, CheckResultCallbackCommand)
+activate CommandSvc
+note right of Caller
+    타 SBA 처리 모듈이 CommandService를 직접 주입 후 호출.
+    HTTP 콜백 엔드포인트 없음 (설계 확정).
+    item 상태: ACKNOWLEDGED (주문 접수 후, processOrder 호출 전).
+end note
+
+CommandSvc -> ServiceImpl : reportCheckResult(orderId, command)
+activate ServiceImpl
+
+'── ① 주문 조회 ──
+ServiceImpl -> Store : store.get(orderId)
+activate Store
+Store --> ServiceImpl : order / null
+deactivate Store
+
+opt 주문 미존재
+    ServiceImpl --> CommandSvc : throw BusinessException (NORDE0008)
+    CommandSvc --> Caller : throw
+end
+
+'── ② 체크결과 Domain 위임 ──
+ServiceImpl -> Domain : order.registerCheckResult(\n  setId, itemId, passed, checkCode)
+activate Domain
+
+alt command.passed() == true
+    note right of Domain
+        체크 통과: no-op. item·주문 상태 변경 없음.
+    end note
+else command.passed() == false
+    Domain -> Item : item.failCheck()
+    activate Item
+    Item -> Item : assertState(ACKNOWLEDGED)\nstate = FAILED
+    deactivate Item
+
+    Domain -> Domain : evaluateAndUpdateState() [private]
+    note right of Domain
+        failCheck() 이후 해당 item → FAILED (터미널).
+        나머지 item이 ACKNOWLEDGED(비터미널)이면
+        allTerminal = false → 주문 상태 불변 (ACKNOWLEDGED 유지).
+        전체 item이 터미널인 경우(단건 주문 등):
+          anyFailed = true → state = FAILED
+    end note
+end
+
+Domain --> ServiceImpl : (void)
+deactivate Domain
+
+note right of ServiceImpl
+    in-memory Map: 참조 직접 수정됨.
+    JPA Repository 전환 시 save() 추가 필요.
+end note
+
+ServiceImpl --> CommandSvc : order
+deactivate ServiceImpl
+CommandSvc --> Caller : order
+deactivate CommandSvc
+
+end
+
+' ══════════════════════════════════════════════════════════════════════════
+group H004-0001 / H005-0001 처리결과 수신 — registerItemResult  [item: IN_PROGRESS → COMPLETED|FAILED]
+' ══════════════════════════════════════════════════════════════════════════
+
+Caller -> CommandSvc : registerItemResult(orderId, ItemResultCallbackCommand)
+activate CommandSvc
+note right of Caller
+    item 상태: IN_PROGRESS (processOrder 실행 후).
+    command.result: COMPLETED | FAILED 만 허용.
+    (ItemResultCallbackCommand 생성자에서 검증.)
+end note
+
+CommandSvc -> ServiceImpl : registerItemResult(orderId, command)
+activate ServiceImpl
+
+'── ① 주문 조회 ──
+ServiceImpl -> Store : store.get(orderId)
+activate Store
+Store --> ServiceImpl : order / null
+deactivate Store
+
+opt 주문 미존재
+    ServiceImpl --> CommandSvc : throw BusinessException (NORDE0008)
+    CommandSvc --> Caller : throw
+end
+
+'── ② 처리결과 Domain 위임 ──
+ServiceImpl -> Domain : order.registerItemResult(\n  setId, itemId, result, resultCode)
+activate Domain
+
+Domain -> Item : item.applyResult(result, resultCode)
+activate Item
+
+alt result == COMPLETED
+    Item -> Item : complete()\nassertState(IN_PROGRESS) → state = COMPLETED
+else result == FAILED
+    Item -> Item : fail()\nassertState(IN_PROGRESS) → state = FAILED
+end
+
+deactivate Item
+
+'── ③ 주문 전체 상태 평가 ──
+Domain -> Domain : evaluateAndUpdateState() [private]\n→ 전체 item 터미널 완료 여부 확인
+
+alt 터미널 미달 item 존재
+    Domain -> Domain : 상태 변경 없음 (IN_PROGRESS 유지)
+else 하나라도 FAILED
+    Domain -> Domain : state = FAILED
+else 전체 COMPLETED
+    Domain -> Domain : state = COMPLETED\ncompletionDate = now()
+end
+
+Domain --> ServiceImpl : (void)
+deactivate Domain
+
+ServiceImpl --> CommandSvc : order
+deactivate ServiceImpl
+CommandSvc --> Caller : order (state = IN_PROGRESS | FAILED | COMPLETED)
+deactivate CommandSvc
+
+note over Caller, Store
+    콜백 수신 후 주문 최종 상태:
+      · 처리 중 item 존재      → IN_PROGRESS (추가 콜백 대기)
+      · 하나라도 FAILED         → 주문 FAILED  → UC-05 retry 가능
+      · 전체 COMPLETED          → 주문 COMPLETED (처리 완료)
+end note
+
+end
+
+@enduml

@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(dir C:\\\\nova_work\\\\design\\\\src\\\\main\\\\java\\\\com\\\\skt\\\\bss\\\\nova\\\\ord\\\\pord\\\\capvld\\\\internal\\\\function\\\\productorder\\\\composite\\\\contract *)",
+      "Bash(mvn compile *)",
+      "PowerShell(mvn compile *)"
+    ]
+  }
+}

@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ProductOrder 주문 설계 | 차세대 BSS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:#f5f5f7; --surface:#ffffff; --bg2:#fafafa;
+  --border:rgba(0,0,0,.08); --border2:rgba(0,0,0,.12);
+  --blue:#0071e3; --blue-l:#2997ff; --blue-bg:#f0f7ff; --blue-bg2:#e0f0ff;
+  --teal:#1ca8c7; --teal-bg:#ecfeff;
+  --green:#34c759; --green-d:#166534; --green-bg:#f0fdf4;
+  --amber:#f59e0b; --amber-d:#92400e; --amber-bg:#fffbeb;
+  --red:#ff3b30; --red-d:#991b1b; --red-bg:#fff1f2;
+  --orange:#ff6b2c; --orange-d:#c2410c; --orange-bg:#fff7ed;
+  --purple:#af52de; --purple-d:#6b21a8; --purple-bg:#faf5ff;
+  --gray:#8e8e93;
+  --text:#1d1d1f; --text2:#6e6e73; --text3:#86868b;
+  --r:14px; --r-sm:9px; --r-pill:40px;
+  --shadow:0 2px 12px rgba(0,0,0,.07);
+  --shadow-md:0 4px 24px rgba(0,0,0,.10);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;font-family:'Inter',-apple-system,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.deck{position:relative;width:100%;height:100%}
+
+/* ── Slides ── */
+.slide{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:48px 80px;opacity:0;transform:translateY(18px);transition:opacity .5s cubic-bezier(.22,1,.36,1),transform .5s cubic-bezier(.22,1,.36,1);pointer-events:none;overflow:hidden}
+.slide.active{opacity:1;transform:translateY(0);pointer-events:all}
+.slide.exit{opacity:0;transform:translateY(-18px);transition:opacity .35s ease,transform .35s ease}
+
+/* ── Navigation pill ── */
+.nav{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;z-index:200;background:rgba(255,255,255,.80);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);padding:8px 18px;border-radius:var(--r-pill);border:1px solid rgba(255,255,255,.6);box-shadow:0 4px 24px rgba(0,0,0,.10),inset 0 1px 0 rgba(255,255,255,.8)}
+.nbtn{width:30px;height:30px;border-radius:50%;border:none;background:transparent;color:var(--text2);cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;transition:.15s}
+.nbtn:hover{background:rgba(0,0,0,.07);color:var(--text)}
+.nbtn:disabled{opacity:.25;cursor:not-allowed}
+.dots{display:flex;gap:6px;align-items:center}
+.dot{width:6px;height:6px;border-radius:50%;background:rgba(0,0,0,.18);cursor:pointer;transition:.25s}
+.dot.on{background:var(--blue);transform:scale(1.6)}
+.counter{position:fixed;top:22px;right:26px;font-size:12px;font-weight:500;color:var(--text3);letter-spacing:.01em}
+
+/* ── Slide header ── */
+.sh{text-align:center;margin-bottom:32px}
+.stag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--blue);margin-bottom:10px}
+.stitle{font-size:clamp(22px,2.8vw,34px);font-weight:700;letter-spacing:-.025em;color:var(--text);line-height:1.15}
+.sdesc{font-size:13.5px;color:var(--text3);margin-top:8px;font-weight:400;letter-spacing:-.005em}
+
+/* ══════════════════════════════════════════════════
+   SLIDE 1 · TITLE
+══════════════════════════════════════════════════ */
+#s1{background:#ffffff}
+.eyebrow{display:inline-flex;align-items:center;gap:7px;padding:5px 15px;border-radius:var(--r-pill);background:var(--blue-bg);border:1px solid rgba(0,113,227,.18);color:var(--blue);font-size:12px;font-weight:600;letter-spacing:-.005em;margin-bottom:26px}
+.hero-title{font-size:clamp(48px,6.5vw,80px);font-weight:800;letter-spacing:-.045em;line-height:1.05;text-align:center;color:var(--text);margin-bottom:14px}
+.hero-title .accent{color:var(--blue)}
+.hero-sub{font-size:17px;color:var(--text2);font-weight:400;text-align:center;letter-spacing:-.02em;margin-bottom:52px;line-height:1.5}
+.hero-metrics{display:flex;gap:1px;border-radius:var(--r);overflow:hidden;background:rgba(0,0,0,.06);margin-bottom:36px;box-shadow:var(--shadow)}
+.hm{flex:1;background:var(--surface);padding:20px 26px;text-align:center}
+.hm-num{font-size:38px;font-weight:800;letter-spacing:-.04em;line-height:1;margin-bottom:5px;color:var(--blue)}
+.hm-label{font-size:11.5px;color:var(--text3);font-weight:500;letter-spacing:-.005em}
+.hero-tags{display:flex;gap:7px;flex-wrap:wrap;justify-content:center}
+.htag{padding:5px 12px;border-radius:var(--r-pill);background:var(--bg);border:1px solid var(--border2);font-size:11px;color:var(--text2);font-family:'SF Mono','Fira Code',monospace;font-weight:500}
+
+/* ══════════════════════════════════════════════════
+   SLIDE 2 · AGGREGATE
+══════════════════════════════════════════════════ */
+.agg-scene{width:100%;max-width:920px;animation:fadeUp .5s ease both}
+.po-box{border:1.5px solid rgba(0,113,227,.3);border-radius:16px;background:var(--blue-bg);padding:18px 20px}
+.box-hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:9px}
+.box-name{font-size:13px;font-weight:700;font-family:'SF Mono','Fira Code',monospace;letter-spacing:-.01em}
+.badge{display:inline-block;font-size:10px;padding:2px 9px;border-radius:var(--r-pill);font-weight:600}
+.po-fields{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:14px}
+.pf{font-size:9.5px;font-family:'SF Mono','Fira Code',monospace;padding:2px 7px;border-radius:5px;background:rgba(0,113,227,.1);color:rgba(0,113,227,.85);border:1px solid rgba(0,113,227,.18)}
+.sets-row{display:flex;gap:11px}
+.oset{flex:1;border:1.5px solid rgba(28,168,199,.38);border-radius:12px;background:var(--teal-bg);padding:12px 14px}
+.oset .box-name{color:#0e7490} .oset .badge{background:rgba(28,168,199,.15);color:#0e7490}
+.set-fields{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:9px}
+.sf{font-size:9px;font-family:'SF Mono','Fira Code',monospace;padding:1px 5px;border-radius:4px;background:rgba(28,168,199,.1);color:#0e7490;border:1px solid rgba(28,168,199,.2)}
+.items-col{display:flex;flex-direction:column;gap:7px}
+.oitem{border:1.5px solid rgba(88,86,214,.32);border-radius:9px;background:var(--purple-bg);padding:9px 12px}
+.oitem .box-name{font-size:11px;color:#4c1d95} .oitem .badge{background:rgba(88,86,214,.12);color:#4c1d95}
+.item-fields{display:flex;gap:3px;flex-wrap:wrap}
+.itf{font-size:9px;font-family:'SF Mono','Fira Code',monospace;padding:1px 5px;border-radius:4px;background:rgba(88,86,214,.08);color:#5856d6;border:1px solid rgba(88,86,214,.18)}
+.more-sets{margin-top:10px;padding:8px;border-radius:10px;border:1.5px dashed rgba(0,0,0,.14);background:rgba(0,0,0,.02);text-align:center;font-size:12px;font-weight:600;color:var(--text3);letter-spacing:.02em}
+
+/* ══════════════════════════════════════════════════
+   SLIDE 3 · STATE MACHINE
+══════════════════════════════════════════════════ */
+.sm-wrap{width:100%;max-width:880px}
+.sm-canvas{position:relative;width:100%;height:310px;border-radius:var(--r);border:1px solid var(--border);background:var(--surface);overflow:hidden;box-shadow:var(--shadow)}
+.snode{position:absolute;padding:7px 16px;border-radius:var(--r-pill);border:1.5px solid;font-size:11px;font-weight:600;font-family:'SF Mono','Fira Code',monospace;cursor:pointer;transition:.2s;text-align:center;user-select:none;z-index:10;white-space:nowrap}
+.snode:hover,.snode.on{transform:scale(1.1);box-shadow:0 4px 18px rgba(0,0,0,.13)}
+.snode.draft{border-color:var(--blue);color:var(--blue);background:var(--blue-bg)}
+.snode.ack  {border-color:var(--teal);color:#0e7490;background:var(--teal-bg)}
+.snode.inp  {border-color:var(--amber);color:var(--amber-d);background:var(--amber-bg)}
+.snode.comp {border-color:var(--green);color:var(--green-d);background:var(--green-bg)}
+.snode.fail {border-color:var(--red);color:var(--red-d);background:var(--red-bg)}
+.snode.part {border-color:var(--orange);color:var(--orange-d);background:var(--orange-bg)}
+.snode.canc {border-color:var(--gray);color:#3a3a3c;background:#f5f5f7}
+.snode.rej  {border-color:var(--purple);color:var(--purple-d);background:var(--purple-bg)}
+.sm-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
+.sm-info{margin-top:11px;padding:13px 17px;border-radius:var(--r);border:1px solid var(--border);background:var(--surface);min-height:52px;box-shadow:var(--shadow)}
+.si-title{font-size:12.5px;font-weight:700;font-family:'SF Mono','Fira Code',monospace;margin-bottom:7px}
+.si-evts{display:flex;gap:6px;flex-wrap:wrap}
+.evbadge{font-size:11px;padding:3px 10px;border-radius:var(--r-pill);background:var(--blue-bg);border:1px solid rgba(0,113,227,.2);color:var(--blue);font-family:'SF Mono','Fira Code',monospace;font-weight:500}
+
+/* ══════════════════════════════════════════════════
+   SLIDE 4 · PROCESS FLOW
+══════════════════════════════════════════════════ */
+.flow-wrap{width:100%;max-width:820px}
+.flow-list{display:flex;flex-direction:column;position:relative}
+.vline{position:absolute;left:20px;top:14px;bottom:14px;width:1.5px;background:linear-gradient(to bottom,transparent,var(--border) 10%,var(--border) 90%,transparent)}
+.fstep{display:flex;gap:18px;padding:9px 0;opacity:.15;transition:.4s}
+.fstep.on{opacity:1}.fstep.done{opacity:.4}
+.ficon{width:40px;height:40px;border-radius:50%;flex-shrink:0;z-index:1;display:flex;align-items:center;justify-content:center;font-size:16px;background:var(--surface);border:1.5px solid var(--border);box-shadow:var(--shadow);transition:.3s}
+.fstep.on  .ficon{border-color:var(--blue);background:var(--blue-bg);box-shadow:0 0 0 4px rgba(0,113,227,.1)}
+.fstep.done .ficon{border-color:var(--green);background:var(--green-bg)}
+.fcont{flex:1;padding-top:7px}
+.fapi{font-size:9.5px;font-family:'SF Mono','Fira Code',monospace;color:var(--text3);margin-bottom:3px}
+.fapi .m{padding:1px 6px;border-radius:4px;font-size:9px;font-weight:700}
+.mpost{background:#d1fae5;color:#065f46}.mpatch{background:#fef3c7;color:#92400e}.mget{background:#dbeafe;color:#1e40af}.mdel{background:#fee2e2;color:#991b1b}
+.ftitle{font-size:14px;font-weight:700;margin-bottom:2px;letter-spacing:-.02em}
+.fdesc{font-size:12px;color:var(--text2);line-height:1.65}
+.fstate{display:inline-flex;align-items:center;gap:6px;margin-top:5px;font-size:10px;font-family:'SF Mono','Fira Code',monospace}
+.st{padding:2px 9px;border-radius:var(--r-pill);font-weight:600;font-size:10px}
+.fctrl{display:flex;gap:8px;margin-top:14px;justify-content:center}
+.cbtn{padding:7px 20px;border-radius:var(--r-pill);border:1px solid var(--border2);background:var(--surface);color:var(--text);cursor:pointer;font-size:12px;font-weight:500;transition:.15s;box-shadow:0 1px 3px rgba(0,0,0,.06);font-family:inherit}
+.cbtn:hover{background:var(--bg)}.cbtn.p{border-color:rgba(0,113,227,.3);background:var(--blue-bg);color:var(--blue)}.cbtn.p:hover{background:var(--blue-bg2)}
+
+/* ══════════════════════════════════════════════════
+   SLIDE 5 · ENGINE
+══════════════════════════════════════════════════ */
+.eng-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:15px;width:100%;max-width:960px}
+.ecard{border-radius:var(--r);border:1px solid var(--border);background:var(--surface);padding:22px;position:relative;overflow:hidden;box-shadow:var(--shadow)}
+.ecard::before{content:'';position:absolute;top:0;left:0;right:0;height:3px}
+.ecard.v::before{background:linear-gradient(90deg,var(--green),#22d3ee)}
+.ecard.s::before{background:linear-gradient(90deg,var(--teal),#60a5fa)}
+.ecard.p::before{background:linear-gradient(90deg,var(--purple),#f472b6)}
+.epat{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;margin-bottom:7px}
+.v .epat{color:var(--green)}.s .epat{color:var(--teal)}.p .epat{color:var(--purple)}
+.ename{font-size:15.5px;font-weight:700;margin-bottom:8px;letter-spacing:-.02em}
+.edesc{font-size:12px;color:var(--text2);line-height:1.65;margin-bottom:12px}
+.echain{display:flex;flex-direction:column;gap:5px}
+.echstep{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;background:var(--bg);font-size:11px;color:var(--text2);border:1px solid var(--border)}
+.cnum{width:18px;height:18px;border-radius:50%;font-size:10px;display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0;background:var(--surface);border:1px solid var(--border)}
+.eitems{margin-top:10px;display:flex;flex-direction:column;gap:4px}
+.ei{font-size:10.5px;font-family:'SF Mono','Fira Code',monospace;color:var(--text3);padding-left:12px;position:relative}
+.ei::before{content:'›';position:absolute;left:0;color:rgba(0,0,0,.2)}
+
+/* ══════════════════════════════════════════════════
+   SLIDE 6 · API
+══════════════════════════════════════════════════ */
+.api-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;width:100%;max-width:920px}
+.arow{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:var(--r-sm);border:1px solid var(--border);background:var(--surface);box-shadow:0 1px 4px rgba(0,0,0,.05);animation:fadeUp .3s ease both;transition:.15s}
+.arow:hover{border-color:rgba(0,113,227,.25);box-shadow:0 2px 10px rgba(0,0,0,.08)}
+.am{width:52px;text-align:center;padding:3px 0;border-radius:6px;font-size:10px;font-weight:700;font-family:'SF Mono','Fira Code',monospace;flex-shrink:0}
+.ap{font-size:11.5px;font-family:'SF Mono','Fira Code',monospace;color:var(--text2);flex:1}
+.adesc{font-size:11px;color:var(--text3)}
+.astate{font-size:10px;font-family:'SF Mono','Fira Code',monospace;padding:2px 8px;border-radius:var(--r-pill);white-space:nowrap;font-weight:600}
+
+/* Animations */
+@keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+.slide.active .agg-scene{animation:fadeUp .55s ease .06s both}
+.slide.active .ecard:nth-child(1){animation:fadeUp .45s ease .06s both}
+.slide.active .ecard:nth-child(2){animation:fadeUp .45s ease .18s both}
+.slide.active .ecard:nth-child(3){animation:fadeUp .45s ease .30s both}
+.slide.active .arow{opacity:0}
+</style>
+</head>
+<body>
+<div class="deck" id="deck">
+<div class="counter"><span id="cur">1</span> / 6</div>
+<div class="nav">
+  <button class="nbtn" id="pb" onclick="go(cur-1)" disabled>&#8592;</button>
+  <div class="dots" id="dots"></div>
+  <button class="nbtn" id="nb" onclick="go(cur+1)">&#8594;</button>
+</div>
+
+<!-- ══════════════════════════════════════════════════
+     SLIDE 1 · TITLE
+══════════════════════════════════════════════════ -->
+<section class="slide active" id="s1">
+  <div class="eyebrow">■ &nbsp;NOVA · 주문 플랫폼</div>
+  <h1 class="hero-title">Product<span class="accent">Order</span><br>주문 도메인 설계</h1>
+  <p class="hero-sub">TMF622 기반 &nbsp;·&nbsp; DDD Aggregate &nbsp;·&nbsp; State Machine &nbsp;·&nbsp; 오케스트레이션</p>
+  <div class="hero-metrics">
+    <div class="hm"><div class="hm-num">10</div><div class="hm-label">REST 엔드포인트</div></div>
+    <div class="hm"><div class="hm-num">9</div><div class="hm-label">주문 상태</div></div>
+    <div class="hm"><div class="hm-num" style="color:var(--green)">3</div><div class="hm-label">처리 패턴</div></div>
+    <div class="hm"><div class="hm-num" style="color:var(--amber);font-size:28px">접수 / 처리</div><div class="hm-label">2단계 분리 흐름</div></div>
+  </div>
+  <div class="hero-tags">
+    <span class="htag">TMF622 v5</span><span class="htag">DDD / Aggregate</span>
+    <span class="htag">State Machine</span><span class="htag">Strategy Pattern</span>
+    <span class="htag">Template Method</span><span class="htag">Validator Chain</span>
+    <span class="htag">SBA</span>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════
+     SLIDE 2 · AGGREGATE
+══════════════════════════════════════════════════ -->
+<section class="slide" id="s2">
+  <div class="sh">
+    <div class="stag">Domain Model</div>
+    <h2 class="stitle">Aggregate 구조</h2>
+    <p class="sdesc">ProductOrder를 루트로 하는 단일 트랜잭션 경계 — 구조 예시</p>
+  </div>
+  <div class="agg-scene">
+    <div class="po-box">
+      <div class="box-hd">
+        <span class="box-name" style="color:#1d4ed8">ProductOrder</span>
+        <span class="badge" style="background:#dbeafe;color:#1d4ed8">Aggregate Root</span>
+      </div>
+      <div class="po-fields">
+        <span class="pf">id</span><span class="pf">customerId</span><span class="pf">orderType</span>
+        <span class="pf">schedulingType</span><span class="pf">state: OrderState</span>
+        <span class="pf">relatedParties[]</span><span class="pf">notes[]</span>
+      </div>
+      <div class="sets-row">
+
+        <!-- OrderSet 1 — Item 1개 -->
+        <div class="oset">
+          <div class="box-hd">
+            <span class="box-name">OrderSet 1</span>
+            <span class="badge">Entity</span>
+          </div>
+          <div class="set-fields">
+            <span class="sf">setId</span><span class="sf">channel</span>
+            <span class="sf">billingAccount</span><span class="sf">processingState</span>
+          </div>
+          <div class="items-col">
+            <div class="oitem">
+              <div class="box-hd" style="margin-bottom:6px">
+                <span class="box-name">ProductOrderItem</span>
+                <span class="badge">Entity</span>
+              </div>
+              <div class="item-fields">
+                <span class="itf">NEW_SUBSCRIPTION</span><span class="itf">MOBILE</span>
+                <span class="itf">state: DRAFT</span><span class="itf">productOfferingRef</span>
+                <span class="itf">numberResourceRef</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- OrderSet 2 — Item 2개 -->
+        <div class="oset">
+          <div class="box-hd">
+            <span class="box-name">OrderSet 2</span>
+            <span class="badge">Entity</span>
+          </div>
+          <div class="set-fields">
+            <span class="sf">setId</span><span class="sf">channel</span>
+            <span class="sf">billingAccount</span><span class="sf">processingState</span>
+          </div>
+          <div class="items-col">
+            <div class="oitem">
+              <div class="box-hd" style="margin-bottom:6px">
+                <span class="box-name">ProductOrderItem</span>
+                <span class="badge">Entity</span>
+              </div>
+              <div class="item-fields">
+                <span class="itf">RATE_PLAN_CHANGE</span><span class="itf">MOBILE</span>
+                <span class="itf">state: DRAFT</span><span class="itf">productOfferingRef</span>
+              </div>
+            </div>
+            <div class="oitem">
+              <div class="box-hd" style="margin-bottom:6px">
+                <span class="box-name">ProductOrderItem</span>
+                <span class="badge">Entity</span>
+              </div>
+              <div class="item-fields">
+                <span class="itf">ADDON_CHANGE</span><span class="itf">MOBILE</span>
+                <span class="itf">state: DRAFT</span><span class="itf">productOfferingRef</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div><!-- sets-row -->
+      <div class="more-sets">&#8943; &nbsp; N개의 OrderSet 추가 가능</div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════
+     SLIDE 3 · STATE MACHINE
+══════════════════════════════════════════════════ -->
+<section class="slide" id="s3">
+  <div class="sh">
+    <div class="stag">State Machine</div>
+    <h2 class="stitle">주문 상태 전이</h2>
+    <p class="sdesc">상태를 클릭하면 허용 이벤트를 확인합니다</p>
+  </div>
+  <div class="sm-wrap">
+    <div class="sm-canvas" id="smc">
+      <svg id="sms" class="sm-svg" viewBox="0 0 880 310" preserveAspectRatio="xMidYMid meet"></svg>
+      <div class="snode draft" id="sn-draft" style="left:38px;top:26px"   onclick="pickState('draft')">DRAFT</div>
+      <div class="snode ack"   id="sn-ack"   style="left:264px;top:26px"  onclick="pickState('ack')">ACKNOWLEDGED</div>
+      <div class="snode inp"   id="sn-inp"   style="left:536px;top:26px"  onclick="pickState('inp')">IN_PROGRESS</div>
+      <div class="snode canc"  id="sn-canc"  style="left:38px;top:175px"  onclick="pickState('canc')">CANCELLED</div>
+      <div class="snode rej"   id="sn-rej"   style="left:264px;top:175px" onclick="pickState('rej')">REJECTED</div>
+      <div class="snode comp"  id="sn-comp"  style="left:476px;top:148px" onclick="pickState('comp')">COMPLETED</div>
+      <div class="snode fail"  id="sn-fail"  style="left:614px;top:230px" onclick="pickState('fail')">FAILED</div>
+      <div class="snode part"  id="sn-part"  style="left:744px;top:148px" onclick="pickState('part')">PARTIAL</div>
+    </div>
+    <div class="sm-info" id="smi">
+      <span style="color:var(--text3);font-size:12px">↑ 상태 박스를 클릭하면 해당 상태에서 허용되는 이벤트를 확인합니다</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════
+     SLIDE 4 · PROCESS FLOW
+══════════════════════════════════════════════════ -->
+<section class="slide" id="s4">
+  <div class="sh" style="margin-bottom:18px">
+    <div class="stag">Order Lifecycle</div>
+    <h2 class="stitle">주문 처리 전체 흐름</h2>
+    <p class="sdesc">▶ 자동재생 또는 단계별 수동 진행</p>
+  </div>
+  <div class="flow-wrap">
+    <div class="flow-list" id="fl">
+      <div class="vline"></div>
+      <div class="fstep" data-i="0">
+        <div class="ficon">📋</div>
+        <div class="fcont">
+          <div class="fapi"><span class="m mpost">POST</span> /product-orders</div>
+          <div class="ftitle">① 주문 생성</div>
+          <div class="fdesc">OrderSet · ProductOrderItem을 포함해 주문을 생성합니다. CreateOrderValidatorChain 검증 후 DRAFT 상태로 저장됩니다.</div>
+          <div class="fstate"><span class="st" style="background:#dbeafe;color:#1d4ed8">● DRAFT</span></div>
+        </div>
+      </div>
+      <div class="fstep" data-i="1">
+        <div class="ficon">✏️</div>
+        <div class="fcont">
+          <div class="fapi"><span class="m mpatch">PATCH</span> /product-orders/{id}</div>
+          <div class="ftitle">② 주문 수정 (선택)</div>
+          <div class="fdesc">DRAFT 상태에서만 수정 가능합니다. 고객 정보·예약일·관계상품·번호자원 등을 수정하고 임시 저장합니다.</div>
+          <div class="fstate"><span class="st" style="background:#dbeafe;color:#1d4ed8">DRAFT</span><span style="color:var(--text3);font-size:11px"> 상태 유지</span></div>
+        </div>
+      </div>
+      <div class="fstep" data-i="2">
+        <div class="ficon">✅</div>
+        <div class="fcont">
+          <div class="fapi"><span class="m mpost">POST</span> /product-orders/{id}/submit</div>
+          <div class="ftitle">③ 주문 접수 — submitOrder()</div>
+          <div class="fdesc">비즈니스 정책 검증(중복·자격·상품정책) 통과 후 처리 대기 상태로 전환됩니다. 이 구간에서 취소·거부가 가능합니다.</div>
+          <div class="fstate">
+            <span class="st" style="background:#dbeafe;color:#1d4ed8">DRAFT</span>
+            <span style="color:var(--text3)"> → </span>
+            <span class="st" style="background:#cffafe;color:#0e7490">ACKNOWLEDGED</span>
+          </div>
+        </div>
+      </div>
+      <div class="fstep" data-i="3">
+        <div class="ficon">🚀</div>
+        <div class="fcont">
+          <div class="fapi"><span class="m mpost">POST</span> /product-orders/{id}/process</div>
+          <div class="ftitle">④ 처리 시작 — processOrder() &nbsp;⚡ 명시적</div>
+          <div class="fdesc">자동 전이가 아닙니다. 외부 시스템·운영자가 처리 시점을 제어합니다. OrderSchedulingHandler가 스케줄링 전략을 선택합니다.</div>
+          <div class="fstate">
+            <span class="st" style="background:#cffafe;color:#0e7490">ACKNOWLEDGED</span>
+            <span style="color:var(--text3)"> → </span>
+            <span class="st" style="background:#fef9c3;color:#a16207">IN_PROGRESS</span>
+          </div>
+        </div>
+      </div>
+      <div class="fstep" data-i="4">
+        <div class="ficon">⚙️</div>
+        <div class="fcont">
+          <div class="fapi" style="font-family:'SF Mono','Fira Code',monospace;font-size:10px;color:var(--text3)">OrderItemDispatcher → OrderItemProcessor × N &nbsp; (contractChangeCode 우선순위)</div>
+          <div class="ftitle">⑤ 아이템별 처리 실행</div>
+          <div class="fdesc">해지 → 변경 → 가입·구매 우선순위로 처리합니다. ProductType × ContractChangeCode에 맞는 Processor가 <code style="font-size:10px;background:var(--bg);padding:1px 5px;border-radius:4px;border:1px solid var(--border)">preProcess → doProcess → postProcess</code>를 실행합니다.</div>
+        </div>
+      </div>
+      <div class="fstep" data-i="5">
+        <div class="ficon">📊</div>
+        <div class="fcont">
+          <div class="fapi" style="font-family:'SF Mono','Fira Code',monospace;font-size:10px;color:var(--text3)">evaluateAndUpdateState() — 전체 아이템 결과 집계</div>
+          <div class="ftitle">⑥ 최종 상태 결정</div>
+          <div class="fdesc">모든 item 결과를 집계합니다. 실패 시 retryFailedItems() 재처리 가능합니다.</div>
+          <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+            <span style="font-size:10px;padding:2px 9px;border-radius:var(--r-pill);background:#d1fae5;color:#065f46;font-family:'SF Mono',monospace;font-weight:600">전체 성공 → COMPLETED</span>
+            <span style="font-size:10px;padding:2px 9px;border-radius:var(--r-pill);background:#fee2e2;color:#991b1b;font-family:'SF Mono',monospace;font-weight:600">전체 실패 → FAILED</span>
+            <span style="font-size:10px;padding:2px 9px;border-radius:var(--r-pill);background:#ffedd5;color:#9a3412;font-family:'SF Mono',monospace;font-weight:600">혼재 → PARTIAL</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="fctrl">
+      <button class="cbtn" onclick="flowReset()">↺ 초기화</button>
+      <button class="cbtn p" id="fpb" onclick="flowPlay()">▶ 자동 재생</button>
+      <button class="cbtn" onclick="flowNext()">다음 →</button>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════
+     SLIDE 5 · ENGINE
+══════════════════════════════════════════════════ -->
+<section class="slide" id="s5">
+  <div class="sh">
+    <div class="stag">Design Patterns</div>
+    <h2 class="stitle">처리 엔진 아키텍처</h2>
+    <p class="sdesc">3가지 패턴으로 구성된 처리 엔진 레이어</p>
+  </div>
+  <div class="eng-grid">
+    <div class="ecard v">
+      <div class="epat">Validator Chain</div>
+      <div class="ename">검증 계층</div>
+      <div class="edesc">생성·접수 두 시점으로 분리된 검증 체인. fail-fast 방식으로 순차 실행됩니다.</div>
+      <div class="echain">
+        <div class="echstep"><span class="cnum" style="color:var(--green)">L1</span>필드 형식·필수값 (Bean Validation)</div>
+        <div class="echstep"><span class="cnum" style="color:var(--green)">L2</span>도메인 불변 규칙 (Entity 내부)</div>
+        <div class="echstep"><span class="cnum" style="color:var(--green)">L3</span>비즈니스 정책 (외부 API 조회)</div>
+      </div>
+      <div class="eitems">
+        <span class="ei">DuplicateOrderValidator</span>
+        <span class="ei">CustomerQualificationValidator</span>
+        <span class="ei">ProductPolicyValidator</span>
+        <span class="ei">ReservationRevalidator</span>
+      </div>
+    </div>
+    <div class="ecard s">
+      <div class="epat">Template Method</div>
+      <div class="ename">스케줄링 핸들러</div>
+      <div class="edesc">SchedulingType별 실행 조건을 처리합니다. 공통 흐름은 고정하고 훅(hook)만 서브클래스에서 재정의합니다.</div>
+      <div class="echain">
+        <div class="echstep"><span class="cnum" style="color:var(--teal)">1</span>validateAtExecution() — 실행 시점 재검증</div>
+        <div class="echstep"><span class="cnum" style="color:var(--teal)">2</span>canExecuteNow() — 예약일 도래 여부</div>
+        <div class="echstep"><span class="cnum" style="color:var(--teal)">3</span>order.startProcess() → IN_PROGRESS</div>
+        <div class="echstep"><span class="cnum" style="color:var(--teal)">4</span>dispatchItems() → Processor 위임</div>
+      </div>
+      <div class="eitems">
+        <span class="ei">ImmediateOrderHandler</span>
+        <span class="ei">ReservationOrderHandler</span>
+        <span class="ei">ReservationSaleHandler</span>
+      </div>
+    </div>
+    <div class="ecard p">
+      <div class="epat">Strategy</div>
+      <div class="ename">아이템 프로세서</div>
+      <div class="edesc">ProductType × ContractChangeCode 조합으로 적합한 프로세서를 선택합니다. supports()로 자기 선언합니다.</div>
+      <div class="echain">
+        <div class="echstep"><span class="cnum" style="color:var(--purple)">1</span>preProcess() — 번호자원 예약, 사전 처리</div>
+        <div class="echstep"><span class="cnum" style="color:var(--purple)">2</span>doProcess() — 핵심 계약 처리 (추상)</div>
+        <div class="echstep"><span class="cnum" style="color:var(--purple)">3</span>postProcess() — 결과 등록 · 상태 평가</div>
+      </div>
+      <div class="eitems">
+        <span class="ei">MobileNewSubscriptionProcessor</span>
+        <span class="ei">MobileTerminationProcessor</span>
+        <span class="ei">WireNewSubscriptionProcessor</span>
+        <span class="ei">DefaultOrderItemProcessor (fallback)</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════
+     SLIDE 6 · API
+══════════════════════════════════════════════════ -->
+<section class="slide" id="s6">
+  <div class="sh">
+    <div class="stag">REST API</div>
+    <h2 class="stitle">API 엔드포인트 요약</h2>
+    <p class="sdesc">10개 엔드포인트 — TMF622 기반 · 베이스 경로 /product-orders</p>
+  </div>
+  <div class="api-grid" id="apig">
+    <div class="arow" style="animation-delay:.04s">
+      <span class="am" style="background:#d1fae5;color:#065f46">POST</span>
+      <div style="flex:1"><div class="ap">/product-orders</div><div class="adesc">주문 생성</div></div>
+      <span class="astate" style="background:#dbeafe;color:#1d4ed8">DRAFT</span>
+    </div>
+    <div class="arow" style="animation-delay:.07s">
+      <span class="am" style="background:#dbeafe;color:#1e40af">GET</span>
+      <div style="flex:1"><div class="ap">/product-orders/{id}</div><div class="adesc">주문 단건 조회</div></div>
+      <span class="astate" style="background:var(--bg);color:var(--text3)">READ</span>
+    </div>
+    <div class="arow" style="animation-delay:.10s">
+      <span class="am" style="background:#d1fae5;color:#065f46">POST</span>
+      <div style="flex:1"><div class="ap">/product-orders/search</div><div class="adesc">주문 다건 조회 (조건 검색)</div></div>
+      <span class="astate" style="background:var(--bg);color:var(--text3)">READ</span>
+    </div>
+    <div class="arow" style="animation-delay:.13s">
+      <span class="am" style="background:#fef3c7;color:#92400e">PATCH</span>
+      <div style="flex:1"><div class="ap">/product-orders/{id}</div><div class="adesc">주문 수정 (DRAFT만 가능)</div></div>
+      <span class="astate" style="background:#dbeafe;color:#1d4ed8">DRAFT</span>
+    </div>
+    <div class="arow" style="animation-delay:.16s;border-color:rgba(28,168,199,.25)">
+      <span class="am" style="background:#d1fae5;color:#065f46">POST</span>
+      <div style="flex:1"><div class="ap">/product-orders/{id}/submit</div><div class="adesc">주문 접수 — DRAFT → ACKNOWLEDGED</div></div>
+      <span class="astate" style="background:#cffafe;color:#0e7490">→ ACK</span>
+    </div>
+    <div class="arow" style="animation-delay:.19s;border-color:rgba(245,158,11,.25)">
+      <span class="am" style="background:#d1fae5;color:#065f46">POST</span>
+      <div style="flex:1"><div class="ap">/product-orders/{id}/process</div><div class="adesc">처리 시작 (명시적) — ACK → IN_PROGRESS</div></div>
+      <span class="astate" style="background:#fef9c3;color:#a16207">→ INPROG</span>
+    </div>
+    <div class="arow" style="animation-delay:.22s">
+      <span class="am" style="background:#d1fae5;color:#065f46">POST</span>
+      <div style="flex:1"><div class="ap">/product-orders/{id}/cancel</div><div class="adesc">주문 취소 (DRAFT · ACK 가능)</div></div>
+      <span class="astate" style="background:#f5f5f7;color:#3a3a3c">CANCELLED</span>
+    </div>
+    <div class="arow" style="animation-delay:.25s">
+      <span class="am" style="background:#d1fae5;color:#065f46">POST</span>
+      <div style="flex:1"><div class="ap">/product-orders/{id}/retry</div><div class="adesc">실패 아이템 재처리 (FAILED · PARTIAL)</div></div>
+      <span class="astate" style="background:#fef9c3;color:#a16207">→ INPROG</span>
+    </div>
+    <div class="arow" style="animation-delay:.28s">
+      <span class="am" style="background:#dbeafe;color:#1e40af">GET</span>
+      <div style="flex:1"><div class="ap">/{id}/order-sets/{setId}/validation-result</div><div class="adesc">주문상품 체크결과 조회</div></div>
+      <span class="astate" style="background:var(--bg);color:var(--text3)">READ</span>
+    </div>
+    <div class="arow" style="animation-delay:.31s">
+      <span class="am" style="background:#fee2e2;color:#991b1b">DELETE</span>
+      <div style="flex:1"><div class="ap">/product-orders/{id}</div><div class="adesc">주문 삭제 (DRAFT 상태만)</div></div>
+      <span class="astate" style="background:#fee2e2;color:#991b1b">삭제</span>
+    </div>
+  </div>
+</section>
+
+</div><!-- .deck -->
+<script>
+// ── Navigation ────────────────────────────────────────────────────
+let cur=1;const TOTAL=6;
+const dotsEl=document.getElementById('dots');
+const curEl=document.getElementById('cur');
+const pb=document.getElementById('pb');
+const nb=document.getElementById('nb');
+for(let i=1;i<=TOTAL;i++){const d=document.createElement('div');d.className='dot'+(i===1?' on':'');d.onclick=()=>go(i);dotsEl.appendChild(d)}
+function go(n){
+  if(n<1||n>TOTAL)return;
+  const prev=document.getElementById('s'+cur);
+  prev.classList.remove('active');prev.classList.add('exit');
+  setTimeout(()=>prev.classList.remove('exit'),400);
+  cur=n;
+  const next=document.getElementById('s'+cur);
+  next.classList.add('active');
+  curEl.textContent=cur;pb.disabled=cur===1;nb.disabled=cur===TOTAL;
+  document.querySelectorAll('.dot').forEach((d,i)=>d.classList.toggle('on',i+1===cur));
+  if(cur===3)setTimeout(drawSM,80);
+  if(cur===4)flowReset();
+  if(cur===6)animateApiRows();
+}
+document.addEventListener('keydown',e=>{
+  if(e.key==='ArrowRight'||e.key==='ArrowDown')go(cur+1);
+  if(e.key==='ArrowLeft'||e.key==='ArrowUp')go(cur-1);
+});
+
+// ── State Machine ─────────────────────────────────────────────────
+const smData={
+  draft:{label:'DRAFT',       color:'#0071e3',desc:'작성 중 — 초기 상태. 주문 생성 직후 진입합니다.',evts:['submit() → ACKNOWLEDGED','cancel() → CANCELLED','delete() → 물리 삭제']},
+  ack:  {label:'ACKNOWLEDGED',color:'#0e7490',desc:'처리 대기 — submitOrder() 완료 후 대기 구간. processOrder() 호출 전까지 유지됩니다.',evts:['startProcess() → IN_PROGRESS','cancel() → CANCELLED','reject() → REJECTED']},
+  inp:  {label:'IN_PROGRESS', color:'#b45309',desc:'처리 중 — 오케스트레이션 진행 중. 내부 결과로만 전이됩니다.',evts:['complete() → COMPLETED (내부)','fail() → FAILED (내부)','partialFail() → PARTIAL (내부)']},
+  comp: {label:'COMPLETED',   color:'#166534',desc:'처리 완료 — 모든 아이템 성공. 터미널 상태.',evts:['(허용 이벤트 없음 — 터미널 상태)']},
+  fail: {label:'FAILED',      color:'#991b1b',desc:'처리 실패 — 모든 아이템 실패. 재처리 가능합니다.',evts:['retryFailedItems() → IN_PROGRESS']},
+  part: {label:'PARTIAL',     color:'#c2410c',desc:'부분 실패 — 일부 성공·실패 혼재. 실패 아이템만 재처리 가능합니다.',evts:['retryFailedItems() → IN_PROGRESS']},
+  canc: {label:'CANCELLED',   color:'#3a3a3c',desc:'취소됨 — DRAFT 또는 ACKNOWLEDGED에서 취소. 터미널 상태.',evts:['(허용 이벤트 없음 — 터미널 상태)']},
+  rej:  {label:'REJECTED',    color:'#6b21a8',desc:'거부됨 — validation 실패 시 자동 전이. 터미널 상태.',evts:['(허용 이벤트 없음 — 터미널 상태)']},
+};
+function pickState(id){
+  document.querySelectorAll('.snode').forEach(n=>n.classList.remove('on'));
+  document.getElementById('sn-'+id).classList.add('on');
+  const d=smData[id];
+  document.getElementById('smi').innerHTML=`<div class="si-title" style="color:${d.color}">${d.label}</div><div style="font-size:11px;color:var(--text2);margin-bottom:8px">${d.desc}</div><div class="si-evts">${d.evts.map(e=>`<span class="evbadge">${e}</span>`).join('')}</div>`;
+}
+function mkArrow(svg,x1,y1,x2,y2,lbl,color,bend=0){
+  const ns='http://www.w3.org/2000/svg',g=document.createElementNS(ns,'g');
+  let d=bend===0?`M${x1},${y1} L${x2},${y2}`:(()=>{const mx=(x1+x2)/2,my=(y1+y2)/2;return `M${x1},${y1} Q${mx+bend},${my+bend} ${x2},${y2}`})();
+  const p=document.createElementNS(ns,'path');
+  p.setAttribute('d',d);p.setAttribute('stroke',color||'#94a3b8');p.setAttribute('stroke-width','1.5');p.setAttribute('fill','none');p.setAttribute('marker-end','url(#ah)');p.setAttribute('opacity','0.75');g.appendChild(p);
+  if(lbl){const mx2=bend===0?(x1+x2)/2:((x1+x2)/2+bend*.4),my2=bend===0?(y1+y2)/2:((y1+y2)/2+bend*.4);const t=document.createElementNS(ns,'text');t.setAttribute('x',mx2);t.setAttribute('y',my2-4);t.setAttribute('text-anchor','middle');t.setAttribute('font-size','9');t.setAttribute('fill','#94a3b8');t.setAttribute('font-family','SF Mono,Fira Code,monospace');t.textContent=lbl;g.appendChild(t);}
+  svg.appendChild(g);
+}
+function drawSM(){
+  const svg=document.getElementById('sms');svg.innerHTML='';
+  const ns='http://www.w3.org/2000/svg',defs=document.createElementNS(ns,'defs');
+  defs.innerHTML=`<marker id="ah" markerWidth="7" markerHeight="5" refX="7" refY="2.5" orient="auto"><polygon points="0 0,7 2.5,0 5" fill="#94a3b8"/></marker>`;
+  svg.appendChild(defs);
+  mkArrow(svg,140,42,262,42,'submit()','#0071e3');
+  mkArrow(svg,408,42,534,42,'startProcess()','#1ca8c7');
+  mkArrow(svg,566,60,534,148,'complete()','#34c759');
+  mkArrow(svg,604,60,652,230,'fail()','#ff3b30');
+  mkArrow(svg,640,60,786,148,'partialFail()','#ff6b2c');
+  mkArrow(svg,88,62,88,175,'cancel()','#8e8e93');
+  mkArrow(svg,304,62,192,188,'cancel()','#8e8e93',-26);
+  mkArrow(svg,334,62,334,175,'reject()','#af52de');
+  mkArrow(svg,614,248,532,62,'retry()','#ff3b30',-76);
+  mkArrow(svg,744,172,640,62,'retry()','#ff6b2c',-46);
+}
+
+// ── Process Flow ──────────────────────────────────────────────────
+let fStep=-1,fTimer=null,fPlaying=false;
+const fSteps=document.querySelectorAll('.fstep');
+function flowReset(){clearInterval(fTimer);fPlaying=false;fStep=-1;document.getElementById('fpb').textContent='▶ 자동 재생';fSteps.forEach(s=>s.classList.remove('on','done'));}
+function flowNext(){
+  if(fStep>=0){fSteps[fStep].classList.remove('on');fSteps[fStep].classList.add('done');}
+  fStep++;
+  if(fStep<fSteps.length){fSteps[fStep].classList.add('on');fSteps[fStep].scrollIntoView({behavior:'smooth',block:'nearest'});}
+  else{clearInterval(fTimer);fPlaying=false;document.getElementById('fpb').textContent='▶ 자동 재생';}
+}
+function flowPlay(){
+  if(fPlaying){clearInterval(fTimer);fPlaying=false;document.getElementById('fpb').textContent='▶ 자동 재생';return;}
+  if(fStep>=fSteps.length-1)flowReset();
+  fPlaying=true;document.getElementById('fpb').textContent='⏸ 일시정지';
+  flowNext();
+  fTimer=setInterval(()=>{if(fStep>=fSteps.length-1){clearInterval(fTimer);fPlaying=false;document.getElementById('fpb').textContent='▶ 자동 재생';}else flowNext();},2200);
+}
+
+// ── API rows ─────────────────────────────────────────────────────
+function animateApiRows(){
+  document.querySelectorAll('#apig .arow').forEach((r,i)=>{r.style.opacity='0';r.style.animation='none';void r.offsetWidth;r.style.animation=`fadeUp .35s ease ${i*.06}s both`;});
+}
+</script>
+</body>
+</html>
